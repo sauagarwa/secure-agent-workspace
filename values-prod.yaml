@@ -47,6 +47,12 @@ clusterGroup:
       operatorGroup: true
       targetNamespaces:
         - openshift-sandboxed-containers-operator
+    # Red Hat build of Trustee: attestation and key broker for Kata/CoCo
+    # supervisors (TEMPORARY, ARO tnlyv54d test).
+    trustee-operator-system:
+      operatorGroup: true
+      targetNamespaces:
+        - trustee-operator-system
     # Red Hat build of OpenTelemetry: the collector for OCSF audit events.
     openshift-opentelemetry-operator:
       operatorGroup: true
@@ -81,6 +87,10 @@ clusterGroup:
     sandboxed-containers:
       name: sandboxed-containers-operator
       namespace: openshift-sandboxed-containers-operator
+      channel: stable
+    trustee:
+      name: trustee-operator
+      namespace: trustee-operator-system
       channel: stable
     opentelemetry:
       name: opentelemetry-product
@@ -169,7 +179,7 @@ clusterGroup:
       name: saw-kata
       namespace: openshift-sandboxed-containers-operator
       path: charts/saw-kata
-      overrides:   # TEMPORARY (test cluster): Kata on the two plain workers
+      overrides:   # TEMPORARY (ARO tnlyv54d test): Kata on the three workers
         - name: enabled
           value: "true"
     # Collector for the OCSF events container gateways and their supervisors
