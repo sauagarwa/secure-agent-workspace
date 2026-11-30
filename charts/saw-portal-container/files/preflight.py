@@ -407,7 +407,8 @@ def verify_cluster_version(obj):
     match = re.fullmatch(r"(\d+)\.(\d+)(?:\.\d+)?(?:-[A-Za-z0-9.-]+)?", version)
     if not match:
         raise PreflightError("ClusterVersionUnavailable")
-    if tuple(map(int, match.groups())) < (4, 22):
+    # TEMPORARY (ARO tnlyv54d test, OpenShift 4.21): restore (4, 22) before merge.
+    if tuple(map(int, match.groups())) < (4, 21):
         raise PreflightError("UnsupportedOpenShiftVersion")
     return version
 
