@@ -186,6 +186,11 @@ def _openclaw_startup(kind, info):
             .replace("@SAW_PROVIDER_ID@", provider_id))
 
 
+# Optional `inference` Secret keys read by the custom-inference BOM's model
+# settings (VM workspaces only; see docs/custom-inference.md).
+CUSTOM_MODEL_SETTING_KEYS = frozenset({"thinking", "reasoning", "max_tokens", "context_window"})
+
+
 def _compatible_inference(workspace, sandbox, config):
     """Resolve the shared BOM against explicit credential and public-input bindings."""
     provider = shared.select_inference_provider(
@@ -209,6 +214,14 @@ def _compatible_inference(workspace, sandbox, config):
             raise ContractError("model input is outside the public inference binding")
         if custom and key == "url":
             return endpoint
+        if custom and key in CUSTOM_MODEL_SETTING_KEYS:
+            # Optional model settings (thinking, reasoning, max_tokens,
+            # context_window) apply to VM workspaces only. Absent means "not
+            # applied", so the shared profile still compiles; an explicit
+            # binding would be silently ignored here, so refuse it instead.
+            if secret + "." + key in inputs:
+                raise ContractError("custom inference model settings apply to VM workspaces only")
+            return ""
         if custom and key != "model":
             raise ContractError("unapproved custom inference input")
         return inputs.get(secret + "." + key, "")

@@ -45,3 +45,23 @@ def test_custom_inference_requires_site_approval():
     files,cfg=fixture_inputs()
     cfg["credentialBindings"]=[]
     with pytest.raises(ContractError): compile_profile_files(files,cfg)
+
+
+def test_vm_only_model_settings_are_not_applied_by_default():
+    # The shared custom-inference BOM declares optional thinking/reasoning/
+    # max_tokens/context_window inputs for VM workspaces. Unbound, they must
+    # not stop a container or Kata workspace from compiling.
+    files, cfg = fixture_inputs()
+    key = next(k for k in files if k.endswith("sandbox.yaml"))
+    inference = yaml.safe_load(files[key])["spec"]["sandboxes"][0]["inference"]
+    assert {"thinking", "reasoning", "maxTokens", "contextWindow"} <= set(inference)
+    w, = compile_profile_files(files, cfg)["workspaces"]
+    assert w["sandboxes"][0]["spec"]["command"][-1] == "fixture/model"
+
+
+@pytest.mark.parametrize("setting", ["thinking", "reasoning", "max_tokens", "context_window"])
+def test_bound_vm_only_model_setting_is_refused(setting):
+    files, cfg = fixture_inputs()
+    cfg["modelInputs"]["inference." + setting] = "1"
+    with pytest.raises(ContractError, match="VM workspaces only"):
+        compile_profile_files(files, cfg)
