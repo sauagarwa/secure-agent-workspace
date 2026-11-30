@@ -134,6 +134,7 @@ clusterGroup:
       path: charts/saw-users
       extraValueFiles:
         - /overrides/saw-container-defaults.yaml
+        - /overrides/saw-container-demo.yaml   # TEMPORARY (ARO tnlyv54d test): remove before merge
         - /overrides/saw-users.yaml
       overrides:
         - name: ownerResolution.enabled
@@ -168,6 +169,9 @@ clusterGroup:
       name: saw-kata
       namespace: openshift-sandboxed-containers-operator
       path: charts/saw-kata
+      overrides:   # TEMPORARY (test cluster): Kata on the two plain workers
+        - name: enabled
+          value: "true"
     # Collector for the OCSF events container gateways and their supervisors
     # export (best-effort audit). Point its exporters at your SIEM or log store.
     saw-telemetry:
