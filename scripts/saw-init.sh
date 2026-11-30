@@ -5,6 +5,9 @@
 #   - whether workspaces will trust the OIDC issuer (check-oidc-ca.sh);
 #   - the gateway VM image in the internal registry (images-mirror.sh), when a
 #     user is a VM user or no users are listed yet (the portal may create VMs);
+#   - for VM workspaces, virtiofs config volumes (virtiofs-check.sh): before
+#     OpenShift 4.22 a KubeVirt feature gate; a loud warning and an offer to
+#     enable it (unsupported override), never a failure;
 #   - for container or Kata users: OVN-Kubernetes, AdminNetworkPolicy and
 #     ValidatingAdmissionPolicy and a pullable runtime image; with auditReceipts,
 #     also a shared-filesystem (ReadWriteMany) StorageClass (offers to create one);
@@ -86,6 +89,13 @@ elif echo "  ...   mirroring the gateway VM image (a few minutes the first time)
   ok "gateway VM image in the internal registry"
 else
   fail "could not mirror the gateway VM image (make images-mirror for details)"
+fi
+
+# VM workspaces mount their inputs with virtiofs; before OpenShift 4.22 that
+# needs a KubeVirt feature gate (scripts/virtiofs-check.sh warns loudly and
+# offers to enable it). Never fatal: container and Kata workspaces work anyway.
+if [ "$vm_needed" != no ]; then
+  "${script_dir}/virtiofs-check.sh" || true
 fi
 
 if [ "$container_users" = "-" ]; then
