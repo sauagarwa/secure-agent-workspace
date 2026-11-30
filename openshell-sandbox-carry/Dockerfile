@@ -9,6 +9,11 @@
 # binary is rebuilt from the same downstream commit the way Konflux builds it
 # (static, NSS pinned) and replaces /openshell-sandbox in that image.
 #
+# TEMPORARY (confidential credential demo): kbs-resource.patch resolves
+# kbs:///<repository>/<type>/<tag> provider values through the in-guest
+# Confidential Data Hub (127.0.0.1:8006), which attests the Kata VM to the
+# Trustee. Values stay in memory; the agent still sees only a placeholder.
+#
 # Drop this carry once a fixed odh-openshell-sandbox build is released.
 
 ARG BASE_IMAGE=quay.io/opendatahub/odh-openshell-sandbox@sha256:365d321345ea142a10d442f91bebeaf6d67dac4384b6dc29b4e72ada01a9b959
@@ -29,11 +34,12 @@ RUN git init -q . \
     && git remote add origin "${OPENSHELL_URI}" \
     && git fetch -q --depth 1 origin "${OPENSHELL_COMMIT}" \
     && git checkout -q --detach FETCH_HEAD
-COPY auxv-warmup.patch /tmp/auxv-warmup.patch
-# Fails if the downstream source no longer matches the reviewed patch. Then
+COPY auxv-warmup.patch kbs-resource.patch /tmp/
+# Fails if the downstream source no longer matches the reviewed patches. Then
 # remove .git so the version comes from OPENSHELL_VERSION, as in Konflux.
-RUN git apply --check /tmp/auxv-warmup.patch \
-    && git apply /tmp/auxv-warmup.patch \
+RUN for p in auxv-warmup kbs-resource; do \
+        git apply --check "/tmp/$p.patch" && git apply "/tmp/$p.patch" || exit 1; \
+    done \
     && rm -rf .git
 RUN set -eu; \
     RUST_TARGET="$(uname -m)-unknown-linux-gnu"; \
@@ -50,6 +56,6 @@ RUN set -eu; \
 
 FROM ${BASE_IMAGE}
 COPY --from=builder --chmod=0555 /out/openshell-sandbox /openshell-sandbox
-LABEL io.openshell.saw.carry="auxv-warmup" \
+LABEL io.openshell.saw.carry="auxv-warmup,kbs-resource" \
       io.openshell.saw.carry.base="odh-openshell-sandbox v0.1.10-rhaiv.0" \
       io.openshell.saw.carry.source="opendatahub-io/openshell c2775b8df05619cdd57cb354ea8cd829ec79ee40"
