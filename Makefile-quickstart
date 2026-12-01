@@ -119,7 +119,7 @@ endif
         governance-interceptor-build governance-interceptor-build-local \
         keycloak-deploy keycloak-delete keycloak-check keycloak-issuer \
         keycloak-register keycloak-redirects keycloak-redirects-sync \
-        keycloak-passwords keycloak-harden keycloak-session-max keycloak-add-users keycloak-add-user keycloak-password keycloak-reset-password keycloak-user-info saw-init virtiofs-check \
+        keycloak-passwords keycloak-harden keycloak-session-max keycloak-add-users keycloak-add-user keycloak-password keycloak-reset-password keycloak-user-info saw-init virtiofs-check peerpods-azure-network \
         login whoami logout saw-create saw-configure saw-list saw-logs saw-status \
         saw-restart saw-restart-pending saw-vm-ssh saw-ssh saw-tui saw-gui saw-delete \
         sandbox-pre-delete quickstart-delete status test test-deployment test-dependencies test-pattern-e2e test-pattern-e2e-install test-pattern-e2e-live test-pattern-e2e-cleanup test-harness-e2e e2e-workspace lint \
@@ -139,6 +139,9 @@ quickstart-prereqs-check: ## Check tools, capacity, CNV, and RHBK before quickst
 
 storage-class-check: ## Ensure a default StorageClass exists for the VM disks (offers to reuse one or enable HPP)
 	@$(SCRIPTS_DIR)/storage-class-check.sh
+
+peerpods-azure-network: ## Azure (ARO): NAT gateway on the worker subnet for confidential peer pods; prints peer-pods-cm values
+	@$(SCRIPTS_DIR)/peerpods-azure-network.sh
 
 virtiofs-check: ## Check VM workspaces' virtiofs volumes (before OpenShift 4.22: offers the KubeVirt gate; ENABLE=1 enables it)
 	@$(SCRIPTS_DIR)/virtiofs-check.sh $(if $(filter 1,$(ENABLE)),--enable)
