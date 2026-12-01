@@ -179,6 +179,8 @@ clusterGroup:
       name: saw-kata
       namespace: openshift-sandboxed-containers-operator
       path: charts/saw-kata
+      extraValueFiles:   # TEMPORARY (ARO tnlyv54d): confidential peer pods
+        - /overrides/saw-kata-peerpods-aro.yaml
       overrides:   # TEMPORARY (ARO tnlyv54d test): Kata on the three workers
         - name: enabled
           value: "true"
