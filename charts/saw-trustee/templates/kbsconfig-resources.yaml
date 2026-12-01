@@ -1,7 +1,18 @@
 {{- $names := list }}{{- range .Values.resources }}{{ $names = append $names .name }}{{- end }}
-# The TrusteeConfig operator generates the KbsConfig; this Job adds the
-# Vault-backed Secrets to its kbsSecretResources (keeping any already there)
-# after every sync. Only kbsconfigs in this namespace can be read or patched.
+# The TrusteeConfig operator generates the KbsConfig; this Job points it at
+# the policy below and adds the Vault-backed Secrets to its
+# kbsSecretResources (keeping any already there) after every sync. Only that
+# KbsConfig can be read or patched.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: saw-resource-policy
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+data:
+  # Same key as the policy the TrusteeConfig generates.
+  resource-policy.rego: {{ required "resourcePolicy is required" .Values.resourcePolicy | quote }}
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -68,9 +79,11 @@ spec:
                       time.sleep(5)
               else:
                   sys.exit("KbsConfig trustee-config-kbs-config not found")
-              have = live["spec"].get("kbsSecretResources") or []
-              merged = have + [n for n in want if n not in have]
-              if merged != have:
-                  call("PATCH", json.dumps({"spec": {"kbsSecretResources": merged}}).encode(),
-                       "application/merge-patch+json")
-              print("kbsSecretResources:", merged)
+              spec = live["spec"]
+              have = spec.get("kbsSecretResources") or []
+              patch = {"kbsSecretResources": have + [n for n in want if n not in have],
+                       "kbsResourcePolicyConfigMapName": "saw-resource-policy"}
+              if any(spec.get(k) != v for k, v in patch.items()):
+                  call("PATCH", json.dumps({"spec": patch}).encode(), "application/merge-patch+json")
+              print("kbsSecretResources:", patch["kbsSecretResources"],
+                    "resource policy: saw-resource-policy")

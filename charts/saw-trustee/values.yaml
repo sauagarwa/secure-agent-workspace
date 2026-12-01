@@ -23,6 +23,20 @@ resources:
         vaultPath: secret/data/hub/saw-alice/inference
         property: api_key
 
+# Resource policy (Rego) the KBS evaluates before releasing any resource. The
+# Permissive profile's own policy releases resources to any attestation token,
+# including one from the software "sample" attester, and the KBS route is
+# public, so this chart always replaces it. Default: release nothing (a
+# cluster without a TEE, like ARO). On a TDX cluster, set a policy that
+# requires hardware evidence and the expected reference values.
+resourcePolicy: |
+  package policy
+
+  import rego.v1
+
+  # SAW: deny every resource until a hardware-attestation policy is set.
+  default allow = false
+
 # Adds the resources to the KbsConfig the TrusteeConfig generates
 # (<trusteeConfig>-kbs-config); the operator keeps an existing list.
 kbsConfigPatch:
