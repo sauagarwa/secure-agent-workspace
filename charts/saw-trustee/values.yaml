@@ -37,6 +37,56 @@ resourcePolicy: |
   # SAW: deny every resource until a hardware-attestation policy is set.
   default allow = false
 
+# Policy from the CoCo validated pattern (trustee chart resource-policy.yaml):
+# release a resource only when every attestation submodule's executables,
+# configuration and hardware trust claims are affirming (2-31). Use it with
+# referenceValues that match the confidential guest (set
+# resourcePolicy: "{{ .Values.cocoResourcePolicy }}" in an overlay, or copy).
+cocoResourcePolicy: |
+  package policy
+  import rego.v1
+
+  default allow = false
+  default hardware_failing = false
+
+  allow if {
+      count(input.submods) > 0
+      not executable_failing
+      not configuration_failing
+      not hardware_failing
+  }
+
+  executable_failing if {
+      some _, submod in input.submods
+      executables := submod["ear.trustworthiness-vector"]["executables"]
+      not in_affirming_range(executables)
+  }
+
+  configuration_failing if {
+      some _, submod in input.submods
+      configuration := submod["ear.trustworthiness-vector"]["configuration"]
+      not in_affirming_range(configuration)
+  }
+
+  hardware_failing if {
+      some _, submod in input.submods
+      hardware := submod["ear.trustworthiness-vector"]["hardware"]
+      not in_affirming_range(hardware)
+  }
+
+  in_affirming_range(val) if {
+      val >= 2
+      val <= 31
+  }
+
+# Reference values for the attestation service (RVPS), name -> accepted
+# values, written into the generated <trusteeConfig>-rvps-reference-values
+# ConfigMap. Azure confidential VMs (az-snp-vtpm) are checked against vTPM
+# PCRs snp_pcr03/08/09/11/12 by the default attestation policy; snp_pcr08 and
+# init_data are derived from the peer-pods initdata.
+referenceValues: {}
+referenceValueExpiration: "2027-12-12T00:00:00Z"
+
 # Adds the resources to the KbsConfig the TrusteeConfig generates
 # (<trusteeConfig>-kbs-config); the operator keeps an existing list.
 kbsConfigPatch:
