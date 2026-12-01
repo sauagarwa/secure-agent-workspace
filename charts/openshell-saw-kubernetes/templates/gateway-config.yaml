@@ -74,7 +74,10 @@ data:
     # Kata: the supervisor gets its own Kata VM too (OpenShell >= 0.1.10),
     # separate from the workload's, so agent traffic is handled behind a
     # second guest kernel.
-    supervisor_runtime_class_name = {{ .Values.kubernetes.workload.runtimeClassName | quote }}
+    {{- /* kubernetes.supervisor.runtimeClassName may place it in another class
+    (a confidential peer pod); empty keeps the workload's. A Helm comment, so
+    existing gateways render byte for byte the same. */}}
+    supervisor_runtime_class_name = {{ .Values.kubernetes.supervisor.runtimeClassName | default .Values.kubernetes.workload.runtimeClassName | quote }}
     {{- end }}
     workspace_storage_class = {{ .Values.kubernetes.storage.className | quote }}
     workspace_default_storage_size = {{ .Values.kubernetes.storage.workspaceSize | quote }}

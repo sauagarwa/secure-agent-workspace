@@ -23,7 +23,9 @@
         "kata"
       ]
     },
-    "workloadRuntimeClassName": {"type": "string"},
+    "workloadRuntimeClassName": {
+      "type": "string"
+    },
     "network": {
       "type": "object",
       "additionalProperties": false,
@@ -144,6 +146,9 @@
       "type": "string"
     },
     "forwarderImage": {
+      "type": "string"
+    },
+    "supervisorRuntimeClassName": {
       "type": "string"
     }
   },

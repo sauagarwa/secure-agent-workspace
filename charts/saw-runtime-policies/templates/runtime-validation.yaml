@@ -284,7 +284,7 @@ spec:
       reason: Forbidden
     - expression: >-
 {{- if eq .Values.mode "kata" }}
-        variables.role != 'supervisor' || (has(object.spec.runtimeClassName) && object.spec.runtimeClassName == {{ .Values.workloadRuntimeClassName | toJson }})
+        variables.role != 'supervisor' || (has(object.spec.runtimeClassName) && object.spec.runtimeClassName == {{ .Values.supervisorRuntimeClassName | default .Values.workloadRuntimeClassName | toJson }})
       message: Kata supervisors require the approved RuntimeClass, in a VM of their own.
 {{- else }}
         variables.role != 'supervisor' || !has(object.spec.runtimeClassName) || object.spec.runtimeClassName == ''
