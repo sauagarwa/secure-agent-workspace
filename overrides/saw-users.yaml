@@ -26,13 +26,28 @@ users:
       inference.model: rits/zai-org/glm-5-3
     values:
       deployment: {mode: kata}
-# carol (generation 1) removed to re-enroll as generation 2 with her
-# supervisor in kata-remote, a confidential peer pod.
+  - name: carol
+    generation: 2                     # TEMPORARY (confidential demo): supervisor in kata-remote; Vault holds only kbs:///default/saw/inference-key
+    ownerSubject: c82bc4d0-2842-48bd-8de3-40897b495d09
+    profiles: [custom-inference]
+    vaultPrefix: secret/data/hub      # saw-users appends saw-carol
+    customInferenceURL: https://api.enmaas.devshift.net/v1
+    modelInputs:
+      inference.model: rits/zai-org/glm-5-3
+    values:
+      deployment: {mode: kata}
 
 # TEMPORARY (confidential demo): carol's supervisor resolves kbs:/// provider
 # values from the in-guest CDH (openshell-supervisor-carry, sha-bf331a01).
 containerSites:
   carol:
+    # The supervisor runs in a confidential peer pod (Azure SEV-SNP) so its
+    # CDH can attest to Trustee; the workload stays in saw-kata.
+    supervisorRuntimeClass: kata-remote
+    automaticEnrollment:
+      # Runtime built from e9a7483d (supervisorRuntimeClass boundary check),
+      # pinned for carol only so alice keeps her enrolled runtime.
+      image: ghcr.io/sauagarwa/saw-kubernetes-runtime@sha256:30b50b484aaa68587b8706dd664356a450ba9495013a8ac14d3266fbea576a38
     stack:
       gateway:
         values:
