@@ -41,6 +41,9 @@ peerPods:
     region: ""
     subnetID: ""
     nsgID: ""
+    # Pod VM image the operator uploaded (peer-pods-cm AZURE_IMAGE_ID); empty
+    # on the first install.
+    imageID: ""
     instanceSize: Standard_DC2as_v5
     instanceSizes: Standard_DC2as_v5,Standard_DC4as_v5,Standard_DC8as_v5
     rootVolumeSize: "20"
