@@ -26,16 +26,8 @@ users:
       inference.model: rits/zai-org/glm-5-3
     values:
       deployment: {mode: kata}
-  - name: carol
-    generation: 1                     # TEMPORARY (confidential demo): Vault holds only kbs:///default/saw/inference-key
-    ownerSubject: c82bc4d0-2842-48bd-8de3-40897b495d09
-    profiles: [custom-inference]
-    vaultPrefix: secret/data/hub      # saw-users appends saw-carol
-    customInferenceURL: https://api.enmaas.devshift.net/v1
-    modelInputs:
-      inference.model: rits/zai-org/glm-5-3
-    values:
-      deployment: {mode: kata}
+# carol (generation 1) removed to re-enroll as generation 2 with her
+# supervisor in kata-remote, a confidential peer pod.
 
 # TEMPORARY (confidential demo): carol's supervisor resolves kbs:/// provider
 # values from the in-guest CDH (openshell-supervisor-carry, sha-bf331a01).
