@@ -1,18 +1,11 @@
 {{- $names := list }}{{- range .Values.resources }}{{ $names = append $names .name }}{{- end }}
-# The TrusteeConfig operator generates the KbsConfig; this Job points it at
-# the policy below and adds the Vault-backed Secrets to its
-# kbsSecretResources (keeping any already there) after every sync. Only that
-# KbsConfig can be read or patched.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: saw-resource-policy
-  annotations:
-    argocd.argoproj.io/sync-wave: "-1"
-data:
-  # Same key as the policy the TrusteeConfig generates.
-  resource-policy.rego: {{ required "resourcePolicy is required" .Values.resourcePolicy | quote }}
----
+# The TrusteeConfig operator generates the KbsConfig and its resource policy
+# ConfigMap. After every sync this Job adds the Vault-backed Secrets to the
+# KbsConfig's kbsSecretResources (keeping any already there), writes
+# .Values.resourcePolicy into the generated policy ConfigMap, and restarts
+# the KBS when the policy changed. A KbsConfig must not reference a
+# ConfigMap of its own: the operator migrates referenced ConfigMaps
+# (<name>.v1.1) and removes the original. Only these objects can be touched.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -27,6 +20,13 @@ rules:
     resources: [kbsconfigs]
     resourceNames: [trustee-config-kbs-config]
     verbs: [get, patch]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [trustee-config-resource-policy]
+    verbs: [get, patch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list, delete]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -57,6 +57,7 @@ spec:
           env:
             - {name: WANT, value: {{ $names | toJson | quote }}}
             - {name: NS, valueFrom: {fieldRef: {fieldPath: metadata.namespace}}}
+            - {name: POLICY, value: {{ required "resourcePolicy is required" .Values.resourcePolicy | quote }}}
           command: [python3, -c]
           args:
             - |
@@ -66,8 +67,10 @@ spec:
               ctx = ssl.create_default_context(cafile=sa + "/ca.crt")
               url = ("https://kubernetes.default.svc/apis/confidentialcontainers.org/v1alpha1/namespaces/"
                      + os.environ["NS"] + "/kbsconfigs/trustee-config-kbs-config")
-              def call(method, body=None, ctype=None):
-                  req = urllib.request.Request(url, method=method, data=body,
+              api = "https://kubernetes.default.svc"
+              ns = os.environ["NS"]
+              def call(method, body=None, ctype=None, path=None):
+                  req = urllib.request.Request(api + path if path else url, method=method, data=body,
                       headers={"Authorization": "Bearer " + token, **({"Content-Type": ctype} if ctype else {})})
                   return json.load(urllib.request.urlopen(req, context=ctx, timeout=20))
               want = json.loads(os.environ["WANT"])
@@ -81,9 +84,21 @@ spec:
                   sys.exit("KbsConfig trustee-config-kbs-config not found")
               spec = live["spec"]
               have = spec.get("kbsSecretResources") or []
-              patch = {"kbsSecretResources": have + [n for n in want if n not in have],
-                       "kbsResourcePolicyConfigMapName": "saw-resource-policy"}
-              if any(spec.get(k) != v for k, v in patch.items()):
-                  call("PATCH", json.dumps({"spec": patch}).encode(), "application/merge-patch+json")
-              print("kbsSecretResources:", patch["kbsSecretResources"],
-                    "resource policy: saw-resource-policy")
+              merged = have + [n for n in want if n not in have]
+              if merged != have:
+                  call("PATCH", json.dumps({"spec": {"kbsSecretResources": merged}}).encode(),
+                       "application/merge-patch+json")
+              cm_name = spec.get("kbsResourcePolicyConfigMapName")
+              if cm_name != "trustee-config-resource-policy":
+                  sys.exit("unexpected resource policy ConfigMap: %r" % cm_name)
+              cm_path = "/api/v1/namespaces/%s/configmaps/%s" % (ns, cm_name)
+              policy = os.environ["POLICY"]
+              changed = call("GET", path=cm_path).get("data", {}).get("resource-policy.rego") != policy
+              if changed:
+                  call("PATCH", json.dumps({"data": {"resource-policy.rego": policy}}).encode(),
+                       "application/merge-patch+json", cm_path)
+                  # The KBS reads its policy at start; its Deployment recreates the Pods.
+                  pods = call("GET", path="/api/v1/namespaces/%s/pods?labelSelector=app%%3Dkbs" % ns)["items"]
+                  for pod in pods:
+                      call("DELETE", path="/api/v1/namespaces/%s/pods/%s" % (ns, pod["metadata"]["name"]))
+              print("kbsSecretResources:", merged, "| resource policy", "updated" if changed else "unchanged")
