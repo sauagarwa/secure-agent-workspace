@@ -1,0 +1,242 @@
+diff --git a/crates/openshell-core/src/grpc_client.rs b/crates/openshell-core/src/grpc_client.rs
+index 2429f25..9104ae3 100644
+--- a/crates/openshell-core/src/grpc_client.rs
++++ b/crates/openshell-core/src/grpc_client.rs
+@@ -1491,8 +1491,16 @@ pub async fn fetch_provider_environment_with_stable_placeholders(
+         .await
+         .map_err(grpc_status_error)?;
+ 
++    // SAW carry: resolve kbs:/// pointers through the in-guest CDH before the
++    // snapshot is built, so the resolver and the child placeholders see the
++    // released value exactly like a gateway-delivered one.
++    let mut inner = response.into_inner();
++    if let Err(error) = crate::kbs_resource::resolve_kbs_references(&mut inner.environment).await {
++        warn!(sandbox_id = %sandbox_id, error = %error, "withholding provider credentials");
++        return status.finish(Err(error));
++    }
+     status.finish(provider_environment_result(
+-        response.into_inner(),
++        inner,
+         requires_stable_placeholders,
+     ))
+ }
+diff --git a/crates/openshell-core/src/kbs_resource.rs b/crates/openshell-core/src/kbs_resource.rs
+new file mode 100644
+index 0000000..6251ae2
+--- /dev/null
++++ b/crates/openshell-core/src/kbs_resource.rs
+@@ -0,0 +1,202 @@
++// SPDX-FileCopyrightText: Copyright (c) 2026 Red Hat, Inc.
++// SPDX-License-Identifier: Apache-2.0
++
++//! SAW carry: resolve `kbs:///<repository>/<type>/<tag>` provider values
++//! through the Confidential Data Hub inside a confidential Kata guest.
++//!
++//! The gateway stores only the pointer. The supervisor asks the in-guest CDH
++//! (`http://127.0.0.1:8006/cdh/resource/...`), which attests the VM to the
++//! Trustee and returns the resource only if the attestation policy allows it.
++//! The value stays in this process's memory; it is never logged, written to
++//! disk or passed to the child environment (the resolver hands the agent a
++//! placeholder as for any other credential).
++
++use std::collections::HashMap;
++use std::time::Duration;
++
++use miette::{Result, miette};
++use tokio::io::{AsyncReadExt, AsyncWriteExt};
++use tokio::net::TcpStream;
++use tracing::info;
++
++/// Scheme of a provider value that names a Trustee resource.
++pub const KBS_SCHEME: &str = "kbs:///";
++
++const DEFAULT_CDH_ADDR: &str = "127.0.0.1:8006";
++const CDH_ADDR_ENV: &str = "OPENSHELL_CDH_ADDR";
++const TIMEOUT: Duration = Duration::from_secs(60);
++const MAX_RESOURCE_BYTES: usize = 64 * 1024;
++
++fn valid_segment(segment: &str) -> bool {
++    !segment.is_empty()
++        && segment != "."
++        && segment != ".."
++        && segment
++            .bytes()
++            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
++}
++
++/// The `<repository>/<type>/<tag>` path of a `kbs:///` value, if it is one.
++pub fn kbs_resource_path(value: &str) -> Option<Result<&str>> {
++    let path = value.strip_prefix(KBS_SCHEME)?;
++    let segments: Vec<&str> = path.split('/').collect();
++    if segments.len() == 3 && segments.iter().all(|s| valid_segment(s)) {
++        Some(Ok(path))
++    } else {
++        Some(Err(miette!(
++            "invalid Trustee resource reference: expected kbs:///<repository>/<type>/<tag>"
++        )))
++    }
++}
++
++/// Replace every `kbs:///` value in `environment` with the resource the CDH
++/// returns. Any failure withholds all credentials: the caller treats the
++/// error like a transport failure and retries.
++pub async fn resolve_kbs_references(environment: &mut HashMap<String, String>) -> Result<()> {
++    let addr = std::env::var(CDH_ADDR_ENV).unwrap_or_else(|_| DEFAULT_CDH_ADDR.to_string());
++    for (key, value) in environment.iter_mut() {
++        let Some(path) = kbs_resource_path(value) else {
++            continue;
++        };
++        let path = path?.to_string();
++        let resource = tokio::time::timeout(TIMEOUT, fetch_resource(&addr, &path))
++            .await
++            .map_err(|_| miette!("timed out fetching Trustee resource {path} for {key}"))??;
++        info!(
++            env_key = %key,
++            resource = %path,
++            bytes = resource.len(),
++            "credential resolved from the Confidential Data Hub"
++        );
++        *value = resource;
++    }
++    Ok(())
++}
++
++async fn fetch_resource(addr: &str, path: &str) -> Result<String> {
++    let mut stream = TcpStream::connect(addr)
++        .await
++        .map_err(|e| miette!("Confidential Data Hub unreachable at {addr}: {e}"))?;
++    let request = format!(
++        "GET /cdh/resource/{path} HTTP/1.1\r\nHost: {addr}\r\nAccept: */*\r\nConnection: close\r\n\r\n"
++    );
++    stream
++        .write_all(request.as_bytes())
++        .await
++        .map_err(|e| miette!("Confidential Data Hub request failed: {e}"))?;
++    let mut response = Vec::new();
++    stream
++        .take((MAX_RESOURCE_BYTES + 8192) as u64)
++        .read_to_end(&mut response)
++        .await
++        .map_err(|e| miette!("Confidential Data Hub response failed: {e}"))?;
++
++    let split = response
++        .windows(4)
++        .position(|w| w == b"\r\n\r\n")
++        .ok_or_else(|| miette!("malformed Confidential Data Hub response"))?;
++    let head = std::str::from_utf8(&response[..split])
++        .map_err(|_| miette!("malformed Confidential Data Hub response"))?;
++    let status = head
++        .lines()
++        .next()
++        .and_then(|line| line.split_whitespace().nth(1))
++        .and_then(|code| code.parse::<u16>().ok())
++        .ok_or_else(|| miette!("malformed Confidential Data Hub status line"))?;
++    if status != 200 {
++        // The body may describe the attestation failure; it never holds the secret.
++        return Err(miette!(
++            "Trustee did not release {path} (Confidential Data Hub HTTP {status})"
++        ));
++    }
++    let mut body = response[split + 4..].to_vec();
++    if head.lines().any(|l| {
++        l.to_ascii_lowercase().starts_with("transfer-encoding:")
++            && l.to_ascii_lowercase().contains("chunked")
++    }) {
++        body = dechunk(&body)?;
++    }
++    if body.is_empty() || body.len() > MAX_RESOURCE_BYTES {
++        return Err(miette!("Trustee resource {path} is empty or too large"));
++    }
++    let value =
++        String::from_utf8(body).map_err(|_| miette!("Trustee resource {path} is not UTF-8"))?;
++    Ok(value.trim_end_matches(['\r', '\n']).to_string())
++}
++
++fn dechunk(mut data: &[u8]) -> Result<Vec<u8>> {
++    let mut out = Vec::new();
++    loop {
++        let line_end = data
++            .windows(2)
++            .position(|w| w == b"\r\n")
++            .ok_or_else(|| miette!("malformed chunked response"))?;
++        let size_text = std::str::from_utf8(&data[..line_end])
++            .map_err(|_| miette!("malformed chunked response"))?;
++        let size = usize::from_str_radix(size_text.split(';').next().unwrap_or("").trim(), 16)
++            .map_err(|_| miette!("malformed chunked response"))?;
++        data = &data[line_end + 2..];
++        if size == 0 {
++            return Ok(out);
++        }
++        if data.len() < size + 2 {
++            return Err(miette!("truncated chunked response"));
++        }
++        out.extend_from_slice(&data[..size]);
++        data = &data[size + 2..];
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use tokio::net::TcpListener;
++
++    #[test]
++    fn parses_references() {
++        assert!(kbs_resource_path("sk-plain").is_none());
++        assert_eq!(
++            kbs_resource_path("kbs:///default/saw/inference-key")
++                .unwrap()
++                .unwrap(),
++            "default/saw/inference-key"
++        );
++        assert!(kbs_resource_path("kbs:///default/saw").unwrap().is_err());
++        assert!(kbs_resource_path("kbs:///default/../key").unwrap().is_err());
++        assert!(kbs_resource_path("kbs:///a/b/c?x=1").unwrap().is_err());
++    }
++
++    async fn serve_once(response: &'static [u8]) -> String {
++        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
++        let addr = listener.local_addr().unwrap().to_string();
++        tokio::spawn(async move {
++            let (mut s, _) = listener.accept().await.unwrap();
++            let mut buf = [0u8; 1024];
++            let _ = s.read(&mut buf).await;
++            s.write_all(response).await.unwrap();
++        });
++        addr
++    }
++
++    #[tokio::test]
++    async fn fetches_plain_and_chunked() {
++        let addr = serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nsecret\n").await;
++        assert_eq!(fetch_resource(&addr, "a/b/c").await.unwrap(), "secret");
++        let addr = serve_once(
++            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nsec\r\n3\r\nret\r\n0\r\n\r\n",
++        )
++        .await;
++        assert_eq!(fetch_resource(&addr, "a/b/c").await.unwrap(), "secret");
++    }
++
++    #[tokio::test]
++    async fn refusal_is_an_error_without_the_body() {
++        let addr =
++            serve_once(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 6\r\n\r\ndenied").await;
++        let err = fetch_resource(&addr, "a/b/c")
++            .await
++            .unwrap_err()
++            .to_string();
++        assert!(err.contains("401") && !err.contains("denied"));
++    }
++}
+diff --git a/crates/openshell-core/src/lib.rs b/crates/openshell-core/src/lib.rs
+index 9730b9c..4e7a7a8 100644
+--- a/crates/openshell-core/src/lib.rs
++++ b/crates/openshell-core/src/lib.rs
+@@ -34,6 +34,7 @@ pub mod forward;
+ pub mod google_cloud;
+ pub mod gpu;
+ pub mod grpc_client;
++pub mod kbs_resource;
+ pub mod host_pattern;
+ pub mod image;
+ pub mod isolation_registration;
