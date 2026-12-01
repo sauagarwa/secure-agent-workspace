@@ -19,8 +19,12 @@ containerDefaults:
   profileImageOverrides:
     data-science:
       notebook: "ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686"
+    # TEMPORARY (ARO tnlyv54d): OpenClaw 2026.11.8 refuses temp paths below the
+    # fsGroup workspace root (group-writable, not sticky), so container and
+    # Kata custom-inference workspaces use the image the 11-25 Kata test passed
+    # with until that is resolved. Restore the 2026.11.8 digest before merge.
     custom-inference:
-      notebook: "ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686"
+      notebook: "ghcr.io/sauagarwa/saw-openclaw@sha256:05f17f3872f864e44231fb3cea30cd4dd2ba9887b382a67b261f068a234b79a2"
   automaticEnrollment:
     # Enrollment stays off until an operator reviews a workspace's boundary;
     # then set enabled: true, the reviewed reference and approvedProfiles
