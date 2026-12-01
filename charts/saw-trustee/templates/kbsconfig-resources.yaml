@@ -22,7 +22,7 @@ rules:
     verbs: [get, patch]
   - apiGroups: [""]
     resources: [configmaps]
-    resourceNames: [trustee-config-resource-policy]
+    resourceNames: [trustee-config-resource-policy, trustee-config-rvps-reference-values]
     verbs: [get, patch]
   - apiGroups: [""]
     resources: [pods]
@@ -57,7 +57,9 @@ spec:
           env:
             - {name: WANT, value: {{ $names | toJson | quote }}}
             - {name: NS, valueFrom: {fieldRef: {fieldPath: metadata.namespace}}}
-            - {name: POLICY, value: {{ required "resourcePolicy is required" .Values.resourcePolicy | quote }}}
+            - {name: POLICY, value: {{ required "resourcePolicy is required" (tpl .Values.resourcePolicy .) | quote }}}
+            - {name: REFVALS, value: {{ .Values.referenceValues | toJson | quote }}}
+            - {name: REFVAL_EXPIRATION, value: {{ .Values.referenceValueExpiration | quote }}}
           command: [python3, -c]
           args:
             - |
@@ -94,6 +96,19 @@ spec:
               cm_path = "/api/v1/namespaces/%s/configmaps/%s" % (ns, cm_name)
               policy = os.environ["POLICY"]
               changed = call("GET", path=cm_path).get("data", {}).get("resource-policy.rego") != policy
+              # Reference values, in the RVPS format the CoCo validated pattern uses.
+              import base64
+              refvals = {}
+              for name, values in sorted(json.loads(os.environ["REFVALS"]).items()):
+                  entry = {"version": "0.1.0", "name": name,
+                           "expiration": os.environ["REFVAL_EXPIRATION"], "value": list(values)}
+                  refvals[name] = base64.urlsafe_b64encode(json.dumps(entry).encode()).decode()
+              rv_path = "/api/v1/namespaces/%s/configmaps/trustee-config-rvps-reference-values" % ns
+              rv_text = json.dumps(refvals, sort_keys=True)
+              if call("GET", path=rv_path).get("data", {}).get("reference_value") != rv_text:
+                  call("PATCH", json.dumps({"data": {"reference_value": rv_text}}).encode(),
+                       "application/merge-patch+json", rv_path)
+                  changed = True
               if changed:
                   call("PATCH", json.dumps({"data": {"resource-policy.rego": policy}}).encode(),
                        "application/merge-patch+json", cm_path)
@@ -101,4 +116,5 @@ spec:
                   pods = call("GET", path="/api/v1/namespaces/%s/pods?labelSelector=app%%3Dkbs" % ns)["items"]
                   for pod in pods:
                       call("DELETE", path="/api/v1/namespaces/%s/pods/%s" % (ns, pod["metadata"]["name"]))
-              print("kbsSecretResources:", merged, "| resource policy", "updated" if changed else "unchanged")
+              print("kbsSecretResources:", merged, "| reference values:", sorted(refvals),
+                    "| policy/reference values", "updated" if changed else "unchanged")

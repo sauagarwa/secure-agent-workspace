@@ -191,6 +191,8 @@ clusterGroup:
       name: saw-trustee
       namespace: trustee-operator-system
       path: charts/saw-trustee
+      extraValueFiles:   # TEMPORARY (ARO tnlyv54d): SNP peer-pods policy and reference values
+        - /overrides/saw-trustee-aro.yaml
     # Collector for the OCSF events container gateways and their supervisors
     # export (best-effort audit). Point its exporters at your SIEM or log store.
     saw-telemetry:

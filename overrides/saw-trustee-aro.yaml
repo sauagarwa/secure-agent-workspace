@@ -1,0 +1,17 @@
+# TEMPORARY (ARO tnlyv54d): attest the peer-pods confidential VMs (Azure
+# DCas_v5, AMD SEV-SNP, evidence az-snp-vtpm) and release resources only to
+# guests whose trust claims are all affirming.
+resourcePolicy: "{{ .Values.cocoResourcePolicy }}"
+referenceValues:
+  # From the peer-pods initdata (saw-kata files/initdata.toml.in, sha256
+  # 5b1a81fd...): PCR8 = sha256(32 zero bytes || sha256(initdata)).
+  init_data: [b80e1a77cb9e48e94de418837186716ffa68649754ea36db943360c9bdd57337]
+  snp_pcr08: [b80e1a77cb9e48e94de418837186716ffa68649754ea36db943360c9bdd57337]
+  # Pod VM image PCRs (podvm-image 706857458.0.1), recorded from the first
+  # confidential VM's verified evidence on 2026-12-01. TEMPORARY: replace with
+  # values collected from the image itself (CoCo pattern: make
+  # collect-azure-refvals) before relying on them.
+  snp_pcr03: [3d458cfe55cc03ea1f443f1562beec8df51c75e14a9fcf9a7234a13f198e7969]
+  snp_pcr09: [d1cae3deb8d851ef5b84e12e062a01a8477accaf9f56b8f5fce3712277f8259b]
+  snp_pcr11: [e452cb69e06aeeaf1f739b2145580a384a470e11c1ee144bbbda26cbbeb2cfda]
+  snp_pcr12: [0c59201eb7c2dbd84a2870304a62373e66f6aec93d549f4b0708ae5a6f49eed3]
