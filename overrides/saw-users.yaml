@@ -15,7 +15,17 @@
 #       inference.model: <public model name>
 #     values:
 #       deployment: {mode: container}
-users: []                             # TEMPORARY (ARO tnlyv54d): alice removed; re-added as generation 5 on the patched 2026.11.8 OpenClaw
+users:
+  - name: alice
+    generation: 5                     # TEMPORARY (ARO tnlyv54d) test user (kata); gen 5 on the patched 2026.11.8 OpenClaw
+    ownerSubject: 4e433e45-21ac-4056-a582-35487cd0dc64
+    profiles: [custom-inference]
+    vaultPrefix: secret/data/hub      # saw-users appends saw-alice
+    customInferenceURL: https://api.enmaas.devshift.net/v1
+    modelInputs:
+      inference.model: rits/zai-org/glm-5-3
+    values:
+      deployment: {mode: kata}
 
 # Opt in only for users of a configured custom-inference endpoint. Match
 # the hostname in overrides/governance-profiles/custom-inference.yaml.
