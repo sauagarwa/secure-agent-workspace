@@ -22,7 +22,10 @@ metadata:
 data:
   CLOUD_PROVIDER: azure
   VXLAN_PORT: "9000"
-  AZURE_IMAGE_ID: ""            # empty: the operator uploads the Red Hat pod VM image
+  # Empty: the operator uploads the Red Hat pod VM image to a gallery and writes
+  # its ID here. Copy that ID into peerPods.azure.imageID afterwards, or the
+  # next sync would clear it.
+  AZURE_IMAGE_ID: {{ $a.imageID | default "" | quote }}
   AZURE_INSTANCE_SIZE: {{ $a.instanceSize | quote }}
   AZURE_INSTANCE_SIZES: {{ $a.instanceSizes | quote }}
   AZURE_RESOURCE_GROUP: {{ $a.resourceGroup | quote }}
