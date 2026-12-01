@@ -1,0 +1,29 @@
+# TEMPORARY (confidential credential demo): a Trustee instance (KBS) whose
+# secret resources come from Vault through External Secrets. A confidential
+# supervisor asks the in-guest CDH for kbs:///default/<secret>/<key>; Trustee
+# releases it only after the guest passes attestation.
+
+# Permissive: dev/test (self-signed HTTPS, permissive resource policy).
+# Restricted: production; needs httpsTlsSecretName (kubernetes.io/tls).
+profileType: Permissive
+kbsServiceType: ClusterIP
+httpsTlsSecretName: ""
+
+secretStore: vault-backend
+
+# Each entry becomes a Secret <name> in this namespace and a KBS resource
+# kbs:///default/<name>/<key>. Vault stays the only place the value is kept.
+resources:
+  - name: saw
+    keys:
+      # kbs:///default/saw/inference-key. TEMPORARY: the same key as the
+      # baseline user's custom inference provider; give it its own Vault path
+      # for a real deployment.
+      - key: inference-key
+        vaultPath: secret/data/hub/saw-alice/inference
+        property: api_key
+
+# Adds the resources to the KbsConfig the TrusteeConfig generates
+# (<trusteeConfig>-kbs-config); the operator keeps an existing list.
+kbsConfigPatch:
+  image: registry.access.redhat.com/ubi9/python-311@sha256:a0bdb55576fc5b8d6704279307817828ef027e1065533ceba133fe9516003a6c
