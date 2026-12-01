@@ -1,0 +1,6 @@
+apiVersion: v2
+name: saw-trustee
+description: Red Hat build of Trustee for confidential SAW supervisors, with KBS resources sourced from Vault
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

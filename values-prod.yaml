@@ -182,6 +182,13 @@ clusterGroup:
       overrides:   # TEMPORARY (ARO tnlyv54d test): Kata on the three workers
         - name: enabled
           value: "true"
+    # TEMPORARY (confidential credential demo): a Trustee instance whose KBS
+    # resources come from Vault (charts/saw-trustee). Permissive on ARO (no
+    # TEE); set profileType Restricted with a TLS secret on a TDX cluster.
+    saw-trustee:
+      name: saw-trustee
+      namespace: trustee-operator-system
+      path: charts/saw-trustee
     # Collector for the OCSF events container gateways and their supervisors
     # export (best-effort audit). Point its exporters at your SIEM or log store.
     saw-telemetry:

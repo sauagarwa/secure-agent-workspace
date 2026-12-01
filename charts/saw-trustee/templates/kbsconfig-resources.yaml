@@ -1,0 +1,76 @@
+{{- $names := list }}{{- range .Values.resources }}{{ $names = append $names .name }}{{- end }}
+# The TrusteeConfig operator generates the KbsConfig; this Job adds the
+# Vault-backed Secrets to its kbsSecretResources (keeping any already there)
+# after every sync. Only kbsconfigs in this namespace can be read or patched.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: saw-trustee-resources
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: saw-trustee-resources
+rules:
+  - apiGroups: [confidentialcontainers.org]
+    resources: [kbsconfigs]
+    resourceNames: [trustee-config-kbs-config]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: saw-trustee-resources
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: saw-trustee-resources}
+subjects:
+  - {kind: ServiceAccount, name: saw-trustee-resources, namespace: {{ .Release.Namespace }}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: saw-trustee-resources
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 20
+  template:
+    spec:
+      serviceAccountName: saw-trustee-resources
+      restartPolicy: OnFailure
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: patch
+          image: {{ .Values.kbsConfigPatch.image | quote }}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          env:
+            - {name: WANT, value: {{ $names | toJson | quote }}}
+            - {name: NS, valueFrom: {fieldRef: {fieldPath: metadata.namespace}}}
+          command: [python3, -c]
+          args:
+            - |
+              import json, os, ssl, sys, time, urllib.request
+              sa = "/var/run/secrets/kubernetes.io/serviceaccount"
+              token = open(sa + "/token").read()
+              ctx = ssl.create_default_context(cafile=sa + "/ca.crt")
+              url = ("https://kubernetes.default.svc/apis/confidentialcontainers.org/v1alpha1/namespaces/"
+                     + os.environ["NS"] + "/kbsconfigs/trustee-config-kbs-config")
+              def call(method, body=None, ctype=None):
+                  req = urllib.request.Request(url, method=method, data=body,
+                      headers={"Authorization": "Bearer " + token, **({"Content-Type": ctype} if ctype else {})})
+                  return json.load(urllib.request.urlopen(req, context=ctx, timeout=20))
+              want = json.loads(os.environ["WANT"])
+              for _ in range(60):  # the operator creates the KbsConfig asynchronously
+                  try:
+                      live = call("GET"); break
+                  except urllib.error.HTTPError as e:
+                      if e.code != 404: raise
+                      time.sleep(5)
+              else:
+                  sys.exit("KbsConfig trustee-config-kbs-config not found")
+              have = live["spec"].get("kbsSecretResources") or []
+              merged = have + [n for n in want if n not in have]
+              if merged != have:
+                  call("PATCH", json.dumps({"spec": {"kbsSecretResources": merged}}).encode(),
+                       "application/merge-patch+json")
+              print("kbsSecretResources:", merged)

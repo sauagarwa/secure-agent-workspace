@@ -1,0 +1,14 @@
+{{- if and (eq .Values.profileType "Restricted") (not .Values.httpsTlsSecretName) }}{{ fail "Restricted needs httpsTlsSecretName" }}{{ end }}
+apiVersion: confidentialcontainers.org/v1alpha1
+kind: TrusteeConfig
+metadata:
+  name: trustee-config
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  profileType: {{ .Values.profileType }}
+  kbsServiceType: {{ .Values.kbsServiceType }}
+  {{- with .Values.httpsTlsSecretName }}
+  httpsSpec:
+    tlsSecretName: {{ . }}
+  {{- end }}
