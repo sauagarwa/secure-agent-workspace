@@ -31,9 +31,9 @@ containerDefaults:
     autoApprove: false
     # The saw-kubernetes-runtime image, pinned by digest and pullable
     # anonymously from inside the cluster (make saw-init checks this).
-    # For now a multi-arch CI build of this branch (image tag sha-44a4d193), until
+    # For now a multi-arch CI build of this branch (image tag sha-75d03088), until
     # .github/workflows/build-kubernetes-runtime.yml publishes it from main.
-    image: ghcr.io/sauagarwa/saw-kubernetes-runtime@sha256:ac846716edb0c81dea7be5a9d71a2c5b9aa4e3b6c5366cc17d1b5c41635d2950
+    image: ghcr.io/sauagarwa/saw-kubernetes-runtime@sha256:e968f1a5e03181c477b922bc3e047143217dcd74609b9e0daf6c3be0b2b5adc8
     buildNamespace: saw-component-builds
     relay:
       keycloakNamespace: saw-keycloak
