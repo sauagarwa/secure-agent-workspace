@@ -109,13 +109,19 @@ def verify(config, plan, get):
             raise BoundaryError("ChangedBoundary:" + key)
         observed[key] = obj
     checks = ["validation", "secretGuard", "serviceGuard", "podDeleteGuard"]
+    if config.get("supervisorRuntimeClass") and config["mode"] != "kata":
+        raise BoundaryError("WrongWorkloadPlacement")
     if config["mode"] == "kata":
         import tomllib
         driver = tomllib.loads(observed["gatewayConfig"]["data"]["gateway.toml"])["openshell"]["drivers"]["kubernetes"]
         runtime = config.get("workloadRuntimeClass")
-        if (not runtime or plan.get("runtimeClass", {}).get("name", runtime) != runtime
+        # The supervisor may run in its own approved class (a confidential peer
+        # pod, which can attest); otherwise it shares the workload's.
+        supervisor = config.get("supervisorRuntimeClass") or runtime
+        if (not runtime or not isinstance(supervisor, str)
+                or plan.get("runtimeClass", {}).get("name", runtime) != runtime
                 or driver.get("default_runtime_class_name") != runtime
-                or driver.get("supervisor_runtime_class_name") != runtime):
+                or driver.get("supervisor_runtime_class_name") != supervisor):
             raise BoundaryError("WrongWorkloadPlacement")
         checks.append("sandboxPlacement")
     for key in checks:

@@ -407,6 +407,29 @@ def test_static_kata_projector_can_read_only_approved_platform_metadata():
     assert all("secrets" not in rule.get("resources", []) for rule in role["rules"])
 
 
+def test_kata_supervisor_runtime_class_reaches_gateway_policy_and_enrollment():
+    from copy import deepcopy
+    site = deepcopy(SITE)
+    site["kataRuntimeClass"] = {"name": "saw-kata", "uid": "11111111-1111-4111-8111-111111111111",
+                                "sha256": "a" * 64}
+    site["supervisorRuntimeClass"] = "kata-remote"
+    site["automaticEnrollment"]["autoApprove"] = True
+    docs = render("saw-portal-container", U, "saw-"+U, dict(
+        site=site, owner=U, ownerSubject=site["subject"], registration=REG,
+        installationID=user()["installationID"], vaultPrefix=user()["vaultPrefix"], **{"global": GLOBAL}))
+    apps = {o["spec"]["source"]["path"]: o for o in docs if o["kind"] == "Application"}
+    gateway = child(apps["charts/openshell-saw-kubernetes"])
+    toml, = [o["data"]["gateway.toml"] for o in gateway if "gateway.toml" in o.get("data", {})]
+    assert 'default_runtime_class_name = "saw-kata"' in toml
+    assert 'supervisor_runtime_class_name = "kata-remote"' in toml
+    policy = child(apps["charts/saw-runtime-policies"])
+    checks = [v["expression"] for o in policy if o["kind"] == "ValidatingAdmissionPolicy"
+              for v in o["spec"]["validations"]]
+    assert any('object.spec.runtimeClassName == "kata-remote"' in c and "'supervisor'" in c for c in checks)
+    bootstrap = [o for o in docs if o["kind"] == "ClusterRole" and o["metadata"]["name"].endswith("enroll-" + REG)]
+    assert any(r.get("resourceNames") == ["saw-kata", "kata-remote"] for o in bootstrap for r in o["rules"])
+
+
 def test_static_mixed_backends_keep_vm_resolution_in_the_root():
     values = {"global": GLOBAL, "users": [user(), {"name": "bob"}], "containerSites": {U: SITE},
               "ownerResolution": {"enabled": True},
