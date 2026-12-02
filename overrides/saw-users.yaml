@@ -15,7 +15,21 @@
 #       inference.model: <public model name>
 #     values:
 #       deployment: {mode: container}
-users: []
+users:
+  # Two-profile demo (docs/demo-two-profiles.md). alice: VM, personal
+  # assistant over the on-cluster sources (scripts/demo-sources.sh seed alice).
+  - name: alice
+    profiles: [demo-assistant]
+    vaultPrefix: secret/data/hub/saw-alice
+    values:
+      egress:
+        extraAllow:
+          - api.enmaas.devshift.net
+          - mailpit-ui-openshell-agents.apps.cluster-mxwk7.dyn.redhatworkshops.io
+          - mattermost-ui-openshell-agents.apps.cluster-mxwk7.dyn.redhatworkshops.io
+          - radicale-ui-openshell-agents.apps.cluster-mxwk7.dyn.redhatworkshops.io
+  # bob: container, opencode (demo-developer). Added after install, once
+  # Keycloak can report his subject (make keycloak-user-info KC_USER=bob).
 
 # Opt in only for users of a configured custom-inference endpoint. Match
 # the hostname in overrides/governance-profiles/custom-inference.yaml.

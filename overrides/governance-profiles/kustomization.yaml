@@ -23,3 +23,6 @@ configMapGenerator:
   - name: governance-interceptor-extra-profiles
     files:
       - custom-inference.yaml
+      - calendar.yaml
+      - mattermost.yaml
+      - mailpit.yaml
