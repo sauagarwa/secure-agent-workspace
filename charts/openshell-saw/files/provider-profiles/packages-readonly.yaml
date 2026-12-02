@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Keyless, read-only package downloads for coding sandboxes (the
+# demo-developer profile): install an application's Python requirements and
+# opencode's provider package. No credential is involved.
+id: packages-readonly
+display_name: Package registries (read-only)
+description: Download packages from PyPI and npm
+category: package_registry
+endpoints:
+  - host: pypi.org
+    port: 443
+    protocol: rest
+    enforcement: enforce
+    access: read-only
+  - host: files.pythonhosted.org
+    port: 443
+    protocol: rest
+    enforcement: enforce
+    access: read-only
+  - host: registry.npmjs.org
+    port: 443
+    protocol: rest
+    enforcement: enforce
+    access: read-only
+binaries:
+  - /usr/bin/python3
+  - /usr/bin/python3.*
+  - /usr/local/bin/python3
+  - /usr/local/bin/python3.*
+  - /usr/bin/pip
+  - /usr/bin/pip3
+  - /usr/local/bin/pip
+  - /usr/local/bin/pip3
+  - /usr/bin/node
+  - /usr/bin/node-*
+  - /usr/local/bin/node
+  # opencode's own binary (images/saw-opencode).
+  - /opt/opencode/node_modules/opencode-linux-x64/bin/opencode
+  - /opt/opencode/node_modules/opencode-linux-arm64/bin/opencode

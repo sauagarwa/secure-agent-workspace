@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: devx-demo
+resources:
+  - namespace.yaml
+  - deployment.yaml
+  - service.yaml
+# CI builds devx-demo:ci and loads it into kind; nothing is pulled from a registry.
+images:
+  - name: devx-demo
+    newTag: ci

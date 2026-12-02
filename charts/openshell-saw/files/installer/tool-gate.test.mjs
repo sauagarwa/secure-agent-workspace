@@ -56,6 +56,7 @@ test("the consequential set is the policy file, not the gate source", () => {
     "exec-openclaw-automation-inspect", "exec-openclaw-automation-change", "exec-openclaw-set-identity",
     "tool-search", "tool-call",
     "slack-new-messages", "slack-channels", "gmail-new-messages", "briefing-save",
+    "demo-email", "demo-chat", "demo-calendar", "demo-briefing",
     "read", "memory-search", "memory-get", "session-status", "sessions-list", "sessions-history",
     "message-send", "saw-denied-tool", "workspace-write", "workspace-edit",
   ]);

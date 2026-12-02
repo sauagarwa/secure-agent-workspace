@@ -1,0 +1,19 @@
+apiVersion: saw.redhat.com/v1alpha1
+kind: Sandboxes
+metadata: {}
+spec:
+  sandboxes:
+    # A generic sandbox: no OpenClaw gateway, no UI and no tool gate. The
+    # owner connects with `openshell sandbox connect coder` and runs
+    # opencode; what it can reach is set by the providers above.
+    - name: coder
+      type: generic
+      enabled: true
+      # Built by .github/workflows/build-opencode-image.yml from
+      # images/saw-opencode. Container workspaces need a digest: set it in
+      # containerDefaults.profileImageOverrides.demo-developer.coder.
+      image: ghcr.io/validatedpatterns-sandbox/saw-opencode:latest
+      providers:
+        - custom-inference
+        - devx-demo-github
+        - packages-readonly

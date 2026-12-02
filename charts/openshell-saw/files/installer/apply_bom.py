@@ -666,7 +666,7 @@ HARNESS_IMAGE_MAX_BYTES = 512 * 1024 * 1024
 # no longer wants, not leave them stale.
 HARNESS_CONFIG_KEYS = ("plugins.load.paths", "skills.load.extraDirs")
 # Provider types that are also OpenClaw chat channels.
-OPENCLAW_CHAT_CHANNELS = frozenset({"slack"})
+OPENCLAW_CHAT_CHANNELS = frozenset({"slack", "mattermost"})
 OPENCLAW_EXEC_ENV = ("OPENCLAW_HOME=/sandbox SQLITE_TMPDIR=/sandbox/.openclaw/state "
                      "TMPDIR=/sandbox/.openclaw/state OPENCLAW_NIX_MODE=0")
 # A marker that the installer started this sandbox's agent (the supervisor

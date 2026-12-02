@@ -119,6 +119,20 @@ rules:
   - id: briefing-save
     tool: briefing-writer__save_briefing
     action: allow
+  # demo-assistant (demo/README.md): fixed-scope, read-only source readers and
+  # the briefing writer.
+  - id: demo-email
+    tool: mailpit_reader__saw_read_email
+    action: allow
+  - id: demo-chat
+    tool: mattermost_reader__saw_read_chat
+    action: allow
+  - id: demo-calendar
+    tool: calendar_reader__saw_read_calendar
+    action: allow
+  - id: demo-briefing
+    tool: briefing_writer__save_briefing
+    action: allow
   - id: read
     tool: read
     action: allow
