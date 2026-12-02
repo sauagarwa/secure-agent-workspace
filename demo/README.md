@@ -1,0 +1,115 @@
+# Two-profile demo: setup
+
+Plan: [docs/demo-two-profiles.md](../docs/demo-two-profiles.md).
+Talk track: [BEATS.md](BEATS.md).
+
+| User | Backend | Profile | Agent |
+|---|---|---|---|
+| `alice` | VM | `demo-assistant` | OpenClaw personal assistant over Mailpit, Mattermost and Radicale |
+| `bob` | Container | `demo-developer` | opencode, limited to `sauagarwa/devx-demo` |
+
+Prerequisites: the pattern installed (`./pattern.sh make install`), container
+workspaces enabled (`overrides/saw-container-defaults.yaml`, and
+`overrides/saw-container-demo.yaml` on a demo cluster), a custom-inference
+endpoint (`docs/custom-inference.md`) with its model settings in
+`secret/hub/inference`, Keycloak users `alice` and `bob`
+(`make keycloak-add-users`), `oc` (cluster admin) and `helm`.
+
+## Act 1: alice, personal assistant (VM)
+
+```bash
+scripts/demo-sources.sh install        # Mailpit, Mattermost, Radicale + routes in openshell-agents
+scripts/demo-sources.sh profiles       # writes overrides/governance-profiles/{mailpit,mattermost,calendar}.yaml
+git add overrides/governance-profiles && git commit -m "demo: source profiles" && git push
+scripts/demo-sources.sh seed alice     # demo data, and alice's provider Secrets in Vault
+scripts/demo-sources.sh values alice   # prints alice's overrides/saw-users.yaml entry
+```
+
+Add the printed entry (plus your inference host under `extraAllow`) to
+`users:` in `overrides/saw-users.yaml`, push, and wait for `saw-alice`.
+`seed` also copies `secret/hub/inference` to `secret/hub/saw-alice/inference`
+when alice has none. Re-run `seed` to restore the fixtures; `verify` checks
+them; `reset` removes only alice's demo data.
+
+Logins for the source UIs (to show the data side by side) are in the Secret
+`openshell-agents/saw-demo-sources-auth` (`user-alice`); the routes are
+`https://{mailpit,mattermost,radicale}-ui-openshell-agents.apps.<cluster domain>`.
+Mattermost's user is `alice` with the same password.
+
+## Act 2: bob, opencode (container)
+
+1. **Repository.** Publish `demo/devx-demo` as `sauagarwa/devx-demo`:
+
+   ```bash
+   cp -r demo/devx-demo /tmp/devx-demo && cd /tmp/devx-demo
+   git init -b main && git add -A && git commit -m "Kudos Board baseline"
+   git remote add origin https://github.com/sauagarwa/devx-demo.git
+   git push -u origin main
+   scripts/create-demo-issues.sh
+   ```
+
+   Protect `main` (pull request and the `ci` checks required).
+
+2. **Token.** Create a fine-grained token for that repository only (Issues,
+   Pull requests, Contents: read/write; Actions, Metadata: read) and store
+   it for bob:
+
+   ```bash
+   # in values-secret.yaml (then ./pattern.sh make load-secrets):
+   # - name: github
+   #   vaultPrefixes: [hub/saw-bob]
+   #   fields:
+   #     - {name: api_key, value: <token>}
+   #     - {name: provider, value: devx-demo-github}
+   ```
+
+3. **Images.** Build `images/saw-opencode` (the `build-opencode-image`
+   workflow, or `podman build images/saw-opencode`) and a
+   `saw-kubernetes-runtime` from this branch (it ships the
+   `devx-demo-github` profile). Pin both by digest:
+
+   ```yaml
+   # overrides/saw-container-defaults.yaml
+   containerDefaults:
+     profileImageOverrides:
+       demo-developer:
+         coder: ghcr.io/<owner>/saw-opencode@sha256:<digest>
+     automaticEnrollment:
+       image: ghcr.io/<owner>/saw-kubernetes-runtime@sha256:<digest>
+   ```
+
+4. **User.** Add bob to `overrides/saw-users.yaml`:
+
+   ```yaml
+   - name: bob
+     ownerSubject: <make keycloak-user-info KC_USER=bob>
+     profiles: [demo-developer]
+     vaultPrefix: secret/data/hub
+     customInferenceURL: https://<inference host>/v1
+     values:
+       deployment: {mode: container}
+   ```
+
+5. **Sandbox.** As bob, with the OpenShell CLI logged in to bob's gateway:
+
+   ```bash
+   openshell sandbox exec -n coder -- env INFERENCE_URL=https://<inference host>/v1 \
+     INFERENCE_MODEL=<model> bash -s < demo/devx-demo-sandbox/setup-opencode.sh
+   openshell sandbox exec -n coder -- bash -s < demo/devx-demo-sandbox/boundary-check.sh
+   openshell sandbox connect coder      # then: cd /sandbox/workspace/devx-demo && opencode
+   ```
+
+After each run, reset from your own machine:
+`demo/devx-demo/scripts/reset-demo.sh --apply` (closes the agent's pull
+requests, deletes its `feat/*` branches, reopens the feature issues).
+
+## Contents
+
+| Path | What |
+|---|---|
+| `charts/` | Mailpit, Mattermost, Radicale (digest-pinned) |
+| `profiles/` | Their governance profiles (`CLUSTER_DOMAIN` placeholder) |
+| `seed/` | `seed-demo.py` and `demo-data.json` (from the Red Hat One lab), `demo-sources.py` |
+| `devx-demo/` | Initial content of `sauagarwa/devx-demo` |
+| `devx-demo-reference/` | Both features implemented and tested (fallback) |
+| `devx-demo-sandbox/` | `setup-opencode.sh`, `boundary-check.sh` |

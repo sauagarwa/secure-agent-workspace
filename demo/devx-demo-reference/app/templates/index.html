@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kudos Board</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; color: #151515; }
+    h1 { color: #ee0000; margin-bottom: 0.25rem; }
+    .subtitle, .empty, .meta { color: #6a6e73; }
+    .empty { font-style: italic; }
+    .error { color: #a30000; }
+    form.give { display: grid; gap: 0.5rem; margin: 1rem 0 1.5rem; }
+    ul.kudos { list-style: none; padding: 0; }
+    ul.kudos li { border: 1px solid #d2d2d2; border-radius: 6px; padding: 0.75rem; margin-bottom: 0.5rem; }
+    ul.kudos form { display: inline; }
+  </style>
+</head>
+<body>
+  <h1>Kudos Board</h1>
+  <p class="subtitle">Say thanks to a teammate.</p>
+
+  {% if error %}<p class="error" id="error">{{ error }}</p>{% endif %}
+
+  <form class="give" method="post" action="{{ url_for('create_kudos_form') }}">
+    <input name="to" placeholder="To" maxlength="40" required>
+    <input name="from" placeholder="From (optional)" maxlength="40">
+    <textarea name="message" placeholder="Thanks for..." maxlength="280" required></textarea>
+    <button type="submit">Give kudos</button>
+  </form>
+
+  {% if leaderboard %}
+  <section id="leaderboard">
+    <h2>Leaderboard</h2>
+    <ol>
+      {% for entry in leaderboard %}
+      <li>{{ entry.name }}: {{ entry.votes }} votes ({{ entry.kudos }} kudos)</li>
+      {% endfor %}
+    </ol>
+  </section>
+  {% endif %}
+
+  {% if kudos %}
+  <ul class="kudos" id="kudos-list">
+    {% for item in kudos %}
+    <li>
+      <strong>{{ item.to }}</strong>: {{ item.message }}
+      <div class="meta">from {{ item["from"] }} · {{ item.votes }} votes
+        <form method="post" action="{{ url_for('upvote_kudos_form', kudos_id=item.id) }}">
+          <button type="submit">Upvote</button>
+        </form>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty" id="empty-state">No kudos yet.</p>
+  {% endif %}
+</body>
+</html>

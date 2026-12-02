@@ -40,3 +40,6 @@ binaries:
   - /usr/bin/node
   - /usr/bin/node-*
   - /usr/local/bin/node
+  # opencode (images/saw-opencode, demo-developer profile).
+  - /opt/opencode/node_modules/opencode-linux-x64/bin/opencode
+  - /opt/opencode/node_modules/opencode-linux-arm64/bin/opencode

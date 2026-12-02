@@ -1,0 +1,34 @@
+# The demo-developer sandbox (docs/demo-two-profiles.md): opencode, gh and git
+# on the same AIPCC agentic runtime as saw-openclaw, so the sandbox user,
+# /sandbox layout and OpenShell tools are the ones SAW already runs.
+# The lockfile pins opencode and its OpenAI-compatible provider package.
+ARG SOURCE_IMAGE=quay.io/aipcc/base-images/agentic/openclaw@sha256:1f4e62b4ebd88639f7c820265f110f5d53cc0ba31d68ffea027379ecfa6bf480
+FROM ${SOURCE_IMAGE}
+ARG OPENCODE_VERSION=1.19.6
+ARG GH_VERSION=2.106.0
+ARG GH_SHA256_AMD64=a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033
+ARG GH_SHA256_ARM64=5e8a0c51e1a8345f36bd0b8bb88604b6a5388df16f3ab3e3b9b6d794fa223a67
+ARG TARGETARCH
+ARG IMAGE_USER=sandbox:sandbox
+USER 0
+COPY package.json package-lock.json /opt/opencode/
+RUN cd /opt/opencode && npm ci --omit=dev \
+    && npm cache clean --force \
+    && test "$(node -p 'require("./node_modules/opencode-ai/package.json").version')" = "${OPENCODE_VERSION}" \
+    && ln -sf /opt/opencode/node_modules/.bin/opencode /usr/local/bin/opencode
+RUN arch="${TARGETARCH:-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')}" \
+    && case "$arch" in amd64) sum="$GH_SHA256_AMD64" ;; arm64) sum="$GH_SHA256_ARM64" ;; *) exit 1 ;; esac \
+    && curl -fsSL -o /tmp/gh.tgz "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${arch}.tar.gz" \
+    && echo "${sum}  /tmp/gh.tgz" | sha256sum -c - \
+    && tar -xzf /tmp/gh.tgz -C /tmp \
+    && install -m 0755 "/tmp/gh_${GH_VERSION}_linux_${arch}/bin/gh" /usr/local/bin/gh \
+    && rm -rf /tmp/gh.tgz "/tmp/gh_${GH_VERSION}_linux_${arch}" \
+    && test -d /sandbox && chmod o+x /sandbox
+LABEL io.openshell.harness.version="opencode-${OPENCODE_VERSION}" \
+      org.opencontainers.image.version="${OPENCODE_VERSION}" \
+      description="SAW opencode ${OPENCODE_VERSION} with gh ${GH_VERSION} on the AIPCC runtime"
+USER ${IMAGE_USER}
+# The agentic SDLC demo also needs git and Python with pip to run the
+# application's tests; fail the build here rather than in the demo.
+RUN opencode --version && gh --version && git --version && python3 -m pip --version
+ENV XDG_CACHE_HOME=/tmp/.cache
