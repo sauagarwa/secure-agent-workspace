@@ -35,6 +35,7 @@ users:
     ownerSubject: 20b06444-56af-4194-ade5-33c6ee60ed4c   # make keycloak-user-info KC_USER=bob
     profiles: [demo-developer]
     vaultPrefix: secret/data/hub
+    customInferenceURL: https://api.enmaas.devshift.net/v1
     values:
       deployment: {mode: container}
 
