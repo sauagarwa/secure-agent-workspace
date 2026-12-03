@@ -33,18 +33,20 @@ users:
   # (a fine-grained token for sauagarwa/devx-demo only).
   # generation 2: generation 1 pinned the first opencode image (a container
   # workspace re-enrolls through a new generation).
-  - name: bob
-    generation: 5
-    ownerSubject: 20b06444-56af-4194-ade5-33c6ee60ed4c   # make keycloak-user-info KC_USER=bob
-    # test/opencode-live: the opencode profile (community base image); was demo-developer.
-    profiles: [opencode]
-    vaultPrefix: secret/data/hub
-    customInferenceURL: https://api.enmaas.devshift.net/v1
-    # The opencode profile reads the model name (public), like alice's.
-    modelInputs:
-      inference.model: rits/zai-org/glm-5-3
-    values:
-      deployment: {mode: container}
+  # Removed for re-enrollment as generation 6 (runtime policy admits the
+  # generic HOME); added back once Argo has deleted generation 5.
+  #- name: bob
+  #  generation: 5
+  #  ownerSubject: 20b06444-56af-4194-ade5-33c6ee60ed4c   # make keycloak-user-info KC_USER=bob
+  #  # test/opencode-live: the opencode profile (community base image); was demo-developer.
+  #  profiles: [opencode]
+  #  vaultPrefix: secret/data/hub
+  #  customInferenceURL: https://api.enmaas.devshift.net/v1
+  #  # The opencode profile reads the model name (public), like alice's.
+  #  modelInputs:
+  #    inference.model: rits/zai-org/glm-5-3
+  #  values:
+  #    deployment: {mode: container}
 
 # Opt in only for users of a configured custom-inference endpoint. Match
 # the hostname in overrides/governance-profiles/custom-inference.yaml.
