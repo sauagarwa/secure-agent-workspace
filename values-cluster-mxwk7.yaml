@@ -4,6 +4,13 @@
 # Never copy this into values-prod.yaml.
 clusterGroup:
   applications:
+    # test/opencode-live: the interceptor built from feat/opencode-first-class
+    # (e5932bcc, the SAW extension admits the workspace volume at /sandbox).
+    governance-interceptor:
+      overrides:
+        - name: image
+          value: ghcr.io/sauagarwa/governance-interceptor@sha256:a714887dc2ad6d2d41f70cef345beff52554c6904416aea181a9d4534be44ac3
+          forceString: true
     saw-users:
       extraValueFiles:
         - /overrides/saw-container-defaults.yaml
