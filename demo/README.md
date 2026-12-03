@@ -100,7 +100,18 @@ Mattermost's user is `alice` with the same password.
    and `openshell-rhdh` `extraValueFiles` of a per-cluster values file
    (`values-cluster-<name>.yaml`; see `values-cluster-mxwk7.yaml`).
 
-5. **Sandbox.** As bob, with the OpenShell CLI logged in to bob's gateway:
+5. **Sandbox.** Container gateways have no Route, so connect the OpenShell
+   CLI through a port-forward (once: map the gateway's certificate name to
+   127.0.0.1, then configure the CLI):
+
+   ```bash
+   echo "127.0.0.1 bob-gateway.saw-bob.svc" | sudo tee -a /etc/hosts
+   demo/devx-demo-sandbox/connect-gateway.sh bob
+   oc port-forward -n saw-bob svc/bob-gateway 17670:17670   # keep running
+   openshell gateway login                                  # sign in as bob
+   ```
+
+   Then, as bob:
 
    ```bash
    openshell sandbox exec -n coder -- env INFERENCE_URL=https://<inference host>/v1 \
