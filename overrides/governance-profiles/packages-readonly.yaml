@@ -7,7 +7,7 @@
 id: packages-readonly
 display_name: Package registries (read-only)
 description: Download packages from PyPI and npm
-category: package_registry
+category: other
 # Keyless: no credential is involved.
 credentials: []
 endpoints:
