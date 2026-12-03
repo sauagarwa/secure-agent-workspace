@@ -28,8 +28,15 @@ users:
           - mailpit-ui-openshell-agents.apps.cluster-mxwk7.dyn.redhatworkshops.io
           - mattermost-ui-openshell-agents.apps.cluster-mxwk7.dyn.redhatworkshops.io
           - radicale-ui-openshell-agents.apps.cluster-mxwk7.dyn.redhatworkshops.io
-  # bob: container, opencode (demo-developer). Added after install, once
-  # Keycloak can report his subject (make keycloak-user-info KC_USER=bob).
+  # bob: container, opencode (demo-developer). Credentials under
+  # secret/hub/saw-bob: inference (copied from hub/inference) and github
+  # (a fine-grained token for sauagarwa/devx-demo only).
+  - name: bob
+    ownerSubject: 20b06444-56af-4194-ade5-33c6ee60ed4c   # make keycloak-user-info KC_USER=bob
+    profiles: [demo-developer]
+    vaultPrefix: secret/data/hub
+    values:
+      deployment: {mode: container}
 
 # Opt in only for users of a configured custom-inference endpoint. Match
 # the hostname in overrides/governance-profiles/custom-inference.yaml.

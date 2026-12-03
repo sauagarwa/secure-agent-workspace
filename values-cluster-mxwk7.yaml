@@ -1,0 +1,16 @@
+# Demo cluster cluster-mxwk7 (docs/demo-two-profiles.md). Container
+# workspaces here enroll without the operator boundary review: the demo
+# overlay is listed after the defaults for saw-users and openshell-rhdh.
+# Never copy this into values-prod.yaml.
+clusterGroup:
+  applications:
+    saw-users:
+      extraValueFiles:
+        - /overrides/saw-container-defaults.yaml
+        - /overrides/saw-container-demo.yaml
+        - /overrides/saw-users.yaml
+    openshell-rhdh:
+      extraValueFiles:
+        - /overrides/saw-container-defaults.yaml
+        - /overrides/saw-container-demo.yaml
+        - /overrides/saw-users.yaml

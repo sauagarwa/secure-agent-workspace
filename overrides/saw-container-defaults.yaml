@@ -21,6 +21,11 @@ containerDefaults:
       notebook: "ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686"
     custom-inference:
       notebook: "ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686"
+    # Built in-cluster from images/saw-opencode (saw-component-builds) until
+    # build-opencode-image.yml publishes it; saw-bob's service accounts get
+    # system:image-puller there (demo/README.md).
+    demo-developer:
+      coder: "image-registry.openshift-image-registry.svc:5000/saw-component-builds/saw-opencode@sha256:d2f87cf521a99fe91bf148535a051d8e5d54c90aa429303e322aa4a8267837f0"
   automaticEnrollment:
     # Enrollment stays off until an operator reviews a workspace's boundary;
     # then set enabled: true, the reviewed reference and approvedProfiles
