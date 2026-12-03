@@ -31,6 +31,8 @@ binaries:
   - /usr/bin/python3.*
   - /usr/local/bin/python3
   - /usr/local/bin/python3.*
+  # The standalone Python in images/saw-opencode.
+  - /opt/python/bin/python3*
   - /usr/bin/pip
   - /usr/bin/pip3
   - /usr/local/bin/pip
