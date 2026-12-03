@@ -40,6 +40,9 @@ users:
     profiles: [opencode]
     vaultPrefix: secret/data/hub
     customInferenceURL: https://api.enmaas.devshift.net/v1
+    # The opencode profile reads the model name (public), like alice's.
+    modelInputs:
+      inference.model: rits/zai-org/glm-5-3
     values:
       deployment: {mode: container}
 
