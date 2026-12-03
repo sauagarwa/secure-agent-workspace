@@ -34,9 +34,10 @@ users:
   # generation 2: generation 1 pinned the first opencode image (a container
   # workspace re-enrolls through a new generation).
   - name: bob
-    generation: 2
+    generation: 3
     ownerSubject: 20b06444-56af-4194-ade5-33c6ee60ed4c   # make keycloak-user-info KC_USER=bob
-    profiles: [demo-developer]
+    # test/opencode-live: the opencode profile (community base image); was demo-developer.
+    profiles: [opencode]
     vaultPrefix: secret/data/hub
     customInferenceURL: https://api.enmaas.devshift.net/v1
     values:
