@@ -200,9 +200,11 @@ class Sandbox:
     # (the agent, and argv, can read these): those stay on providers.
     env: dict = field(default_factory=dict)
     # `inference:` -- how the agent reaches its model: {providerRef, protocol,
-    # baseUrl?, model, models?, timeoutSeconds?, thinking?}. models maps optional native
+    # baseUrl?, model, models?, timeoutSeconds?, thinking?, reasoning?, maxTokens?,
+    # contextWindow?}. models maps optional native
     # provider names to additional chat model inputs. baseUrl/model/timeoutSeconds
-    # is a literal or an input ({secretKeyRef: {name, key}, default?,
+    # and the model settings (thinking, reasoning, maxTokens, contextWindow)
+    # are each a literal or an input ({secretKeyRef: {name, key}, default?,
     # required?, title?}); inference_values is it resolved. The installer onboards the
     # agent from it (by protocol, so any profile-backed provider type works).
     inference: dict = field(default_factory=dict)
@@ -218,6 +220,11 @@ class Sandbox:
     # tool gate). See docs/governance-interceptor.md.
     host_automations: bool = False
     gpu_count: int = 1
+    # `setup:` -- files to write and scripts to run inside a generic sandbox:
+    # {files: [{path, content, mode?}], before: [{name, run}], after: [{name, run}]}.
+    # The saw-bom chart turns `source:` references to files in the profile's
+    # workspace directory into `content`/`run`. See setup_script().
+    setup: dict = field(default_factory=dict)
 
     @property
     def env_values(self):
@@ -306,7 +313,7 @@ PROFILE_PROVIDER_FIELDS = {
 }
 PROFILE_SANDBOX_FIELDS = {
     "name", "type", "enabled", "agent", "image", "providers", "model", "harnessRef", "env", "inference",
-    "harnessRequired", "ui", "gpu", "allowHostExecutedAutomations",
+    "harnessRequired", "ui", "gpu", "allowHostExecutedAutomations", "setup",
 }
 
 
@@ -376,7 +383,8 @@ def validate_profile_document(doc, kind, where="profile"):
         _profile_mapping(entry, allowed, required, where)
         booleans = ({"enabled", "credentialFree"} if kind == "Providers"
                     else {"enabled", "harnessRequired", "allowHostExecutedAutomations"})
-        objects = {"refresh", "credentials"} if kind == "Providers" else {"harnessRef", "env", "inference", "ui"}
+        objects = ({"refresh", "credentials"} if kind == "Providers"
+                   else {"harnessRef", "env", "inference", "ui", "setup"})
         for field_name, value in entry.items():
             if field_name in booleans:
                 if type(value) is not bool:
@@ -430,9 +438,12 @@ def validate_profile_document(doc, kind, where="profile"):
             if "protocol" in inference and not isinstance(inference["protocol"], str):
                 raise InstallerError(f"{where}: inference.protocol must be a string")
             inference = _thinking_off(inference)
-            if "thinking" in inference and inference["thinking"] not in THINKING_LEVELS:
-                raise InstallerError(f"{where}: inference.thinking must be one of "
-                                     + ", ".join(THINKING_LEVELS))
+            for field_name in MODEL_SETTING_KEYS:
+                if isinstance(inference.get(field_name), dict):
+                    _profile_input(inference[field_name], (str,), where)
+                elif field_name in inference and model_setting_problem(field_name, inference[field_name]):
+                    raise InstallerError(f"{where}: inference.{field_name} "
+                                         + model_setting_problem(field_name, inference[field_name]))
             for field_name in ("model", "baseUrl", "timeoutSeconds"):
                 kinds = (str, int) if field_name == "timeoutSeconds" else (str,)
                 if field_name in inference:
@@ -529,7 +540,8 @@ def parse_profiles(files, *, strict=False, document_check=None):
                         inference=_thinking_off(s.get("inference") if s.get("inference") is not None else {}),
                         gpu_enabled=gpu_enabled, gpu_count=gpu_count,
                         # Only a real `true` opts in; anything else keeps them off.
-                        host_automations=s.get("allowHostExecutedAutomations") is True))
+                        host_automations=s.get("allowHostExecutedAutomations") is True,
+                        setup=s.get("setup") if s.get("setup") is not None else {}))
             profile.workspaces.append(ws)
         profiles.append(profile)
     return profiles
@@ -685,6 +697,10 @@ def validate_profiles(profiles, known_profiles=(), governed=False):
                     errors.append(f"{where}: sandbox '{s.name}' uses provider '{ref}' which is not an enabled provider in this workspace")
             if s.type in ("openclaw", "nemoclaw") and not provider_names:
                 errors.append(f"{where}: {s.type} sandbox '{s.name}' needs at least one provider")
+            if s.setup:
+                if s.type != "generic":
+                    errors.append(f"{where}: sandbox '{s.name}' setup is only for generic sandboxes")
+                errors += [f"{where}: sandbox '{s.name}' {p}" for p in setup_problems(s.setup)]
             if s.inference:
                 errors += [f"{where}: sandbox '{s.name}' {p}"
                            for p in sandbox_inference_problems(
@@ -698,6 +714,142 @@ def validate_profiles(profiles, known_profiles=(), governed=False):
                                for problem in sandbox_env_problems(name, src)]
     if errors:
         raise InstallerError("invalid profiles:\n  - " + "\n  - ".join(errors))
+
+
+# --- Profile setup: files and scripts run inside a generic sandbox -----------
+#
+# before scripts run each time the sandbox starts, ahead of its main command,
+# and a failure stops the sandbox; after scripts run once the before scripts
+# succeeded, in the background, logging to $TMPDIR/saw-setup/after.log. All run
+# as the sandbox's own user under its policy, with the providers' placeholder
+# credentials only. They receive non-secret values as SAW_* variables.
+SETUP_KEYS = {"files", "before", "after"}
+SETUP_PHASES = ("before", "after")
+SETUP_MAX_ENTRIES = 16
+SETUP_MAX_BYTES = 64 * 1024
+SETUP_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}\Z")
+SETUP_PATH_RE = re.compile(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*\Z")
+SETUP_MODE_RE = re.compile(r"0[0-7]{3}\Z")
+SETUP_ENV = ("SAW_WORKSPACE", "SAW_SANDBOX", "SAW_INFERENCE_PROTOCOL", "SAW_INFERENCE_BASE_URL",
+             "SAW_INFERENCE_MODEL", "SAW_INFERENCE_KEY_ENV")
+SETUP_MAIN = "sleep infinity"
+
+
+def setup_problems(setup):
+    """What is wrong with a sandbox's rendered `setup:` block ([] when fine)."""
+    if not isinstance(setup, dict):
+        return ["setup must be a mapping"]
+    out = []
+    unknown = sorted(str(k) for k in setup if k not in SETUP_KEYS)
+    if unknown:
+        out.append(f"setup has unknown keys {', '.join(unknown)}")
+    total = 0
+    files = setup.get("files", [])
+    if not isinstance(files, list):
+        out.append("setup.files must be a list")
+        files = []
+    if len(files) > SETUP_MAX_ENTRIES:
+        out.append(f"setup.files has more than {SETUP_MAX_ENTRIES} entries")
+    paths = set()
+    for entry in files:
+        if isinstance(entry, dict) and "source" in entry:
+            out.append("setup.files: 'source' must be rendered by the saw-bom chart into 'content'")
+            continue
+        if (not isinstance(entry, dict) or not {"path", "content"} <= set(entry)
+                or set(entry) - {"path", "content", "mode"}):
+            out.append("setup.files entries need path and content (and optionally mode)")
+            continue
+        path, content = entry["path"], entry["content"]
+        if (not isinstance(path, str) or not SETUP_PATH_RE.match(path)
+                or any(part in (".", "..") for part in path.split("/"))
+                or path == ".saw" or path.startswith(".saw/")):
+            out.append(f"setup.files path {path!r} must be relative to $HOME, without '..', "
+                       "and outside .saw/")
+        elif path in paths:
+            out.append(f"setup.files path {path!r} is listed twice")
+        paths.add(path)
+        if not isinstance(content, str):
+            out.append(f"setup.files {path!r} content must be a string")
+        else:
+            total += len(content.encode())
+        mode = entry.get("mode", "0644")
+        if not isinstance(mode, str) or not SETUP_MODE_RE.match(mode):
+            out.append(f"setup.files {path!r} mode must be an octal string such as '0644'")
+    for phase in SETUP_PHASES:
+        steps = setup.get(phase, [])
+        if not isinstance(steps, list):
+            out.append(f"setup.{phase} must be a list")
+            continue
+        if len(steps) > SETUP_MAX_ENTRIES:
+            out.append(f"setup.{phase} has more than {SETUP_MAX_ENTRIES} entries")
+        names = set()
+        for step in steps:
+            if isinstance(step, dict) and "source" in step:
+                out.append(f"setup.{phase}: 'source' must be rendered by the saw-bom chart into 'run'")
+                continue
+            if not isinstance(step, dict) or set(step) != {"name", "run"}:
+                out.append(f"setup.{phase} entries need exactly name and run")
+                continue
+            name, run = step["name"], step["run"]
+            if not isinstance(name, str) or not SETUP_NAME_RE.match(name):
+                out.append(f"setup.{phase} name {name!r} must be a simple file name")
+            elif name in names:
+                out.append(f"setup.{phase} name {name!r} is listed twice")
+            names.add(name)
+            if not isinstance(run, str) or not run.strip():
+                out.append(f"setup.{phase} {name!r} run must be a non-empty script")
+            else:
+                total += len(run.encode())
+    if total > SETUP_MAX_BYTES:
+        out.append(f"setup content is {total} bytes; the limit is {SETUP_MAX_BYTES}")
+    return out
+
+
+def setup_digest(setup):
+    """Short digest of a rendered setup block, "" when there is none."""
+    if not setup:
+        return ""
+    canonical = json.dumps(setup, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()[:16]
+
+
+def setup_script(setup, env, main=SETUP_MAIN):
+    """The POSIX sh command a generic sandbox runs: write the setup files and
+    scripts under $HOME, run the before scripts (a failure stops the sandbox),
+    start the after scripts in the background, then exec the main command.
+    `env` holds only non-secret SAW_* values; credentials stay on providers."""
+    q = shlex.quote
+    def write(target, text, mode):
+        data = base64.b64encode(text.encode()).decode()
+        return [f'mkdir -p "$(dirname -- {target})"',
+                f"printf %s {q(data)} | base64 -d > {target}",
+                f"chmod {mode} {target}"]
+    # Scripts and the after log go to TMPDIR (writable for every sandbox UID);
+    # files go under $HOME, which the image must let the sandbox user write.
+    lines = ["set -eu", 'saw_setup="${TMPDIR:-/tmp}/saw-setup"', 'mkdir -p "$saw_setup"']
+    for name in SETUP_ENV:
+        if env.get(name):
+            lines.append(f"export {name}={q(str(env[name]))}")
+    for entry in setup.get("files", []):
+        lines += write(f'"$HOME"/{q(entry["path"])}', entry["content"], entry.get("mode", "0644"))
+    steps = {}
+    for phase in SETUP_PHASES:
+        steps[phase] = []
+        for i, step in enumerate(setup.get(phase, []), 1):
+            filename = "%s-%02d-%s" % (phase, i, step["name"])
+            target = '"$saw_setup"/' + q(filename)
+            lines += write(target, step["run"], "0700")
+            steps[phase].append((step["name"], target))
+    for name, target in steps["before"]:
+        lines.append("echo %s >&2" % q("saw setup: before " + name))
+        lines.append(target)
+    if steps["after"]:
+        body = "; ".join("echo %s; %s || echo %s" % (q("saw setup: after " + name), target,
+                                                     q("saw setup: after " + name + " failed"))
+                         for name, target in steps["after"])
+        lines.append(f'( {body} ) > "$saw_setup/after.log" 2>&1 &')
+    lines.append(f"exec {main}")
+    return "\n".join(lines) + "\n"
 
 
 # Match OpenShell's environment-name and per-value size constraints.
@@ -745,7 +897,51 @@ def _thinking_off(inference):
     return inference
 
 
-INFERENCE_KEYS = {"providerRef", "protocol", "baseUrl", "model", "models", "timeoutSeconds", "thinking"}
+INFERENCE_KEYS = {"providerRef", "protocol", "baseUrl", "model", "models", "timeoutSeconds", "thinking",
+                  "reasoning", "maxTokens", "contextWindow"}
+# The custom model's output and context limits, written to its OpenClaw model
+# entry (like NemoClaw's MODEL_MAX_TOKENS and MODEL_CONTEXT_WINDOW).
+MODEL_LIMIT_KEYS = ("maxTokens", "contextWindow")
+# OpenClaw model settings a profile may give as a literal or as an input
+# (usually optional: {secretKeyRef, required: false}); an input that resolves
+# to "" leaves the setting unapplied.
+MODEL_SETTING_KEYS = ("thinking", "reasoning") + MODEL_LIMIT_KEYS
+
+
+def _positive_int(value):
+    """An int (or digit string) above zero; YAML booleans are not ints here."""
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, str):
+        return value.isdigit() and int(value) > 0
+    return isinstance(value, int) and value > 0
+
+def model_setting_problem(key, value):
+    """What is wrong with a literal model setting ("" when fine)."""
+    if key == "thinking":
+        return "" if value in THINKING_LEVELS else "must be one of " + ", ".join(THINKING_LEVELS)
+    if key == "reasoning":
+        return "" if isinstance(value, bool) else "must be true or false"
+    return "" if _positive_int(value) else "must be a positive integer"
+
+
+def parse_model_setting(key, text, what):
+    """A model setting read from a Secret (text) as its typed value."""
+    text = text.strip()
+    if key == "reasoning":
+        if text.lower() not in ("true", "false"):
+            raise InstallerError(f"{what} must be true or false")
+        return text.lower() == "true"
+    if key == "thinking":
+        value = text.lower()
+    else:
+        value = int(text) if text.isdigit() else text
+    problem = model_setting_problem(key, value)
+    if problem:
+        raise InstallerError(f"{what} {problem}")
+    return value
+
+
 # OpenClaw thinking levels a profile may make the model's default. A level
 # other than off also marks the model as a reasoning model that accepts
 # these efforts, which OpenClaw only assumes for its own known models.
@@ -977,8 +1173,19 @@ def resolve_inference(ws, sb, read_value, validate_endpoint, forbidden=()):
     if timeout and (not str(timeout).isdigit() or int(timeout) < 0):
         raise InstallerError(f"{where}: inference timeoutSeconds must be a non-negative integer")
     out["timeoutSeconds"] = int(timeout) if timeout else 0
-    if spec.get("thinking"):
-        out["thinking"] = spec["thinking"]
+    for key in MODEL_SETTING_KEYS:
+        if key not in spec:
+            continue
+        src = spec[key]
+        if isinstance(src, dict):
+            text = resolve_bom_input(src, read_value, f"{where}: inference {key}", forbidden)
+            if text:
+                out[key] = parse_model_setting(key, text, f"{where}: inference {key}")
+        elif key == "thinking":
+            if src:
+                out[key] = src
+        else:
+            out[key] = int(src) if key in MODEL_LIMIT_KEYS else src
     if "models" in spec:
         out["models"] = {}
         for name, src in spec["models"].items():
@@ -1038,11 +1245,17 @@ def sandbox_inference_problems(sb, provider_types, declared_provider_types=None)
     for key in ("baseUrl", "model"):
         if key in spec:
             out += [f"inference {key} {p}" for p in input_problems(spec[key])]
-    if "thinking" in spec:
-        if spec["thinking"] not in THINKING_LEVELS:
-            out.append(f"inference thinking must be one of {', '.join(THINKING_LEVELS)}")
+    for key in MODEL_SETTING_KEYS:
+        if key not in spec:
+            continue
+        src = spec[key]
+        problems = ([f"inference {key} {p}" for p in input_problems(src)] if isinstance(src, dict)
+                    else [f"inference {key} {model_setting_problem(key, src)}"]
+                    if model_setting_problem(key, src) else [])
+        if problems:
+            out += problems
         elif sb.type != "openclaw":
-            out.append("inference thinking is supported only for openclaw sandboxes")
+            out.append(f"inference {key} is supported only for openclaw sandboxes")
     models = spec.get("models", {})
     if not isinstance(models, dict):
         out.append("inference models must be a mapping of provider names to model inputs")
@@ -1094,13 +1307,14 @@ __all__ = (
     'SANDBOX_TYPES', 'BASE_URL_CONFIG_KEYS', 'InstallerError', 'Provider', 'Sandbox', 'Workspace',
     'Profile', 'HarnessBundle', 'read_profile_files', '_yaml', 'parse_profiles', 'enabled_workspaces',
     'validate_profiles', 'ENV_NAME_RE', 'CREDENTIAL_NAME_RE', 'ENV_VALUE_LIMIT', 'SANDBOX_ENV_KEYS',
-    'INPUT_KEYS', 'secret_ref', 'secret_ref_problems', 'INFERENCE_KEYS', 'GATEWAY_SUPERVISOR', 'HOST_AUTOMATIONS_OFF', 'gateway_supervisor_script', 'INFERENCE_PROTOCOLS', 'THINKING_LEVELS', 'REASONING_EFFORTS',
+    'INPUT_KEYS', 'secret_ref', 'secret_ref_problems', 'INFERENCE_KEYS', 'MODEL_LIMIT_KEYS', 'MODEL_SETTING_KEYS', 'GATEWAY_SUPERVISOR', 'HOST_AUTOMATIONS_OFF', 'gateway_supervisor_script', 'INFERENCE_PROTOCOLS', 'THINKING_LEVELS', 'REASONING_EFFORTS',
     'PROVIDER_PROTOCOLS', 'check_env_value', 'sandbox_env_problems', 'input_problems',
     'check_base_url', 'resolve_bom_input', 'resolve_inference', 'inference_protocol', 'sandbox_inference_problems', 'harness_from_plan', 'profiles_from_plan',
     'validate_profile_document', 'apply_workspace_sequence', 'select_inference_provider',
     'NATIVE_BASE_URLS', 'OPENCLAW_AUTH_CHOICES', 'PROTOCOL_NATIVE_BASE_URLS',
     'sandbox_protocol', 'sandbox_model', 'sandbox_endpoint', 'openclaw_inference_settings',
-    'openclaw_managed_provider_id',
+    'openclaw_managed_provider_id', 'SETUP_ENV', 'SETUP_MAIN', 'setup_problems', 'setup_digest',
+    'setup_script',
 )
 
 

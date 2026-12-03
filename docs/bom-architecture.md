@@ -137,7 +137,82 @@ charts/saw-bom/profiles/
 |------|-------|----------|---------|------------|
 | nemoclaw | nemoclaw-sandbox:latest | NemoClaw-managed agent with inference | OpenClaw via sandbox exec | NemoClaw supervisor |
 | openclaw | ghcr.io/validatedpatterns-sandbox/saw-openclaw (OpenClaw 2026.11.8) | Standalone OpenClaw agent | OpenClaw via sandbox exec | CSB entrypoint (wrapped) |
-| generic | base | Plain sandbox for tools/scripts | None | OpenShell supervisor |
+| generic | base | Plain sandbox for tools/scripts; optional [setup](#setup-files-and-scripts-generic-sandboxes) | None | OpenShell supervisor |
+
+## Setup files and scripts (generic sandboxes)
+
+A generic sandbox can configure the tools in its image when it starts, with
+files and scripts kept in its profile's workspace directory:
+
+```yaml
+# charts/saw-bom/profiles/<profile>/<workspace>/sandbox.yaml
+- name: coder
+  type: generic
+  image: <an image with the agent installed>
+  providers: [custom-inference]
+  inference:                       # optional: handed to the scripts below
+    providerRef: custom-inference
+    protocol: openai
+    baseUrl: {secretKeyRef: {name: inference, key: url}}
+    model: {secretKeyRef: {name: inference, key: model}}
+  setup:
+    files:                         # written under $HOME before the scripts
+      - {path: .config/tool/defaults.json, source: files/defaults.json, mode: "0644"}
+    before:                        # each start, in order; a failure stops the sandbox
+      - {source: scripts/configure.sh}
+    after:                         # then in the background (log: $TMPDIR/saw-setup/after.log)
+      - {name: hello.sh, run: "echo ready"}
+```
+
+- `source:` is a path inside the workspace directory (`scripts/...`,
+  `files/...`). The saw-bom chart inlines it as `content` (files) or `run`
+  (scripts, named after the file unless `name` is set); a missing file or a
+  path outside the directory fails the render. `run:` and `content:` can also
+  be written inline.
+- The scripts run as the sandbox's own user, under its policy, with the
+  providers' placeholder credentials only. They receive non-secret values:
+  `SAW_WORKSPACE`, `SAW_SANDBOX`, and with `inference:` also
+  `SAW_INFERENCE_PROTOCOL`, `SAW_INFERENCE_BASE_URL`, `SAW_INFERENCE_MODEL`
+  and `SAW_INFERENCE_KEY_ENV` (the name of the variable that holds the
+  credential placeholder, for example `CUSTOM_INFERENCE_API_KEY`).
+- Limits: generic sandboxes only; file paths relative to `$HOME`, without
+  `..` and outside `.saw/`; at most 16 entries per list and 64 KiB in total.
+  Binaries belong in the image: a script reaches only the hosts the
+  sandbox's providers allow.
+- Both backends run the same script as the sandbox's start command
+  (`setup_script` in the shared core). On a VM a setup change recreates the
+  sandbox and carries `/sandbox` over. In a container or Kata workspace the
+  script is part of the compiled plan, so a change needs a new generation
+  (see [Re-enrollment](container-installation.md#re-enrollment-after-a-compiled-plan-change)).
+- The image must let the sandbox's user write `$HOME`. Container and Kata
+  workspaces run the sandbox as the namespace's UID, not the image's user.
+
+### Example: the `opencode` profile
+
+`charts/saw-bom/profiles/opencode/default` runs opencode the way upstream
+OpenShell does (`openshell sandbox create -- opencode`): a `generic` sandbox
+on the OpenShell community base image
+(`ghcr.io/nvidia/openshell-community/sandboxes/base`, pinned by digest),
+which already has opencode, git, gh, node and uv. Nothing is built for SAW.
+
+- Providers: `custom-inference` (the model) and `opencode`, a keyless,
+  read-only shipped profile (`charts/governance-policy/profiles/opencode.yaml`)
+  for the hosts opencode itself needs: `registry.npmjs.org` (its
+  `@ai-sdk/openai-compatible` provider package, fetched on first use) and
+  `opencode.ai`, as in the base image's own policy. The opencode binaries are
+  also listed in the `custom-inference` profile, so opencode can reach the
+  model.
+- Setup: `scripts/configure-opencode.sh` (a `before` script) writes
+  `~/.config/opencode/opencode.json` with a `saw` provider for
+  `SAW_INFERENCE_BASE_URL` and `SAW_INFERENCE_MODEL`, and the key as
+  `{env:CUSTOM_INFERENCE_API_KEY}`: the placeholder, never the key.
+- Use: `openshell sandbox connect coder`, then `opencode` (or
+  `opencode run "..."`). From outside the cluster, a container workspace
+  needs the opt-in gateway route
+  ([External CLI access](container-installation.md#external-cli-access-opt-in-gateway-route)).
+- In a container or Kata workspace, `/sandbox` is the workspace volume, seeded
+  from the image's `/sandbox` on first start (as upstream), so the image's
+  `.venv`, `.uv` and dotfiles are there and writable.
 
 ## Inference (OpenShell 0.1.x: no inference routes)
 

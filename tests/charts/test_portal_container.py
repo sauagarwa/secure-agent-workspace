@@ -715,3 +715,124 @@ def test_the_pattern_installs_the_collector():
     for signal in ("logs", "traces"):   # OCSF events and relayed agent traces
         assert pipelines[signal]["receivers"] == ["otlp"] and pipelines[signal]["exporters"] == ["debug"]
     assert collector["spec"]["config"]["receivers"]["otlp"]["protocols"] == {"grpc": {"endpoint": "0.0.0.0:4317"}}
+
+
+SETTING_INPUTS = {"thinking": "inference.thinking", "maxTokens": "inference.max_tokens"}
+
+
+def gate_publication(requested, restart):
+    """The gate Job for a lifecycle workspace whose profile reads model settings."""
+    site = copy.deepcopy(SITE)
+    site["targets"]["default/notebook"].update(modelInput="inference.model", modelSettingInputs=SETTING_INPUTS)
+    site.update(lifecycleVersion=1, restartGeneration=restart, requestedModels=requested)
+    site["enrollment"] = dict(
+        registration=REG, image="ghcr.io/example/saw-kubernetes-runtime@sha256:" + "b" * 64, revision="1" * 40,
+        approved={}, intent={"profileRef": {"name": "saw-bom-profiles"}, "bindings": {
+            "ownerID": user()["installationID"], "ownerSubject": SITE["subject"],
+            "namespace": "saw-" + U, "namespaceUID": "fixture-uid", "mode": "container",
+            "bindings": {"default/notebook": {
+                "workspace": {"claimName": "workspace-" + U},
+                "toolGate": {"trusted": {"claimName": "saw-gate-" + U},
+                             "audit": {"claimName": "saw-audit-" + U},
+                             "ownerLogin": U, "receiptKey": "fixture-public-key", "modelSelector": True},
+                "browser": {"ownerLogin": U, "origin": "https://alice-default-notebook-ui.apps.cluster.example.com"}}}}})
+    resources = render("saw-portal-container", U, "saw-" + U, dict(
+        site=site, owner=U, ownerSubject=SITE["subject"], registration=REG,
+        installationID=user()["installationID"], intentGeneration=1,
+        vaultPrefix=user()["vaultPrefix"], **{"global": GLOBAL}))
+    job, = [r for r in resources if r["kind"] == "Job" and r["metadata"]["name"].startswith("saw-gate-preparation")]
+    command = job["spec"]["template"]["spec"]["containers"][0]["command"]
+    settings = json.loads(command[command.index("--model-settings") + 1])
+    return job["metadata"]["name"], command[command.index("--model") + 1], settings
+
+
+def test_gate_job_publishes_changed_and_cleared_model_settings():
+    """create -> update -> clear: each restart's Job carries the current settings."""
+    created = gate_publication({"inference.model": "org/model", "inference.thinking": "high",
+                                "inference.max_tokens": "32768"}, 0)
+    assert created[1:] == ("org/model", {"thinking": "high", "maxTokens": "32768"})
+    updated = gate_publication({"inference.model": "org/model", "inference.thinking": "high",
+                                "inference.max_tokens": "16384"}, 2)
+    assert updated[1:] == ("org/model", {"thinking": "high", "maxTokens": "16384"})
+    cleared = gate_publication({"inference.model": "org/model"}, 3)
+    assert cleared[1:] == ("org/model", {})
+    assert len({created[0], updated[0], cleared[0]}) == 3, "each publication is a new Job"
+
+
+def _portal_apps(site):
+    top = render("saw-users","portal-ws-"+U,"saw-portal",{"global":GLOBAL,"users":[user()],"containerSites":{U:site}})
+    portal, = [a for a in top if a["kind"]=="Application" and a["spec"]["source"]["path"]=="charts/saw-portal-container"]
+    apps = [r for r in child(portal) if r["kind"]=="Application"]
+    gateway, = [a for a in apps if a["metadata"]["name"].endswith("-gateway")]
+    identity, = [a for a in apps if a["metadata"]["name"].endswith("-identity")]
+    return app_values(gateway), app_values(identity)
+
+
+def test_container_gateways_have_no_route_by_default():
+    gateway, identity = _portal_apps(copy.deepcopy(SITE))
+    assert gateway["route"] == {"enabled": False}
+    assert all(".apps." not in san for san in identity["serverSans"])
+
+
+@pytest.mark.parametrize("host, expected", [
+    (None, f"{U}-gateway-saw-{U}.apps.cluster.example.com"),
+    ("cli.example.test", "cli.example.test"),
+])
+def test_an_opted_in_gateway_route_is_in_the_server_certificate(host, expected):
+    site = copy.deepcopy(SITE)
+    site["stack"]["gateway"]["values"]["route"] = {"enabled": True, **({"host": host} if host else {})}
+    gateway, identity = _portal_apps(site)
+    assert gateway["route"] == {"enabled": True, "host": expected}
+    assert identity["serverSans"][-1] == expected
+    assert f"{U}-gateway.saw-{U}.svc" in identity["serverSans"]
+    # The gateway chart renders a passthrough Route at that host.
+    rendered = render("openshell-saw-kubernetes", U, "saw-"+U, gateway)
+    route, = [r for r in rendered if r["kind"] == "Route"]
+    assert route["spec"]["host"] == expected and route["spec"]["tls"] == {"termination": "passthrough"}
+
+
+def test_a_gateway_route_host_must_be_a_dns_name():
+    site = copy.deepcopy(SITE)
+    site["stack"]["gateway"]["values"]["route"] = {"enabled": True, "host": "bad_host"}
+    top = render("saw-users","portal-ws-"+U,"saw-portal",{"global":GLOBAL,"users":[user()],"containerSites":{U:site}})
+    portal, = [a for a in top if a["kind"]=="Application" and a["spec"]["source"]["path"]=="charts/saw-portal-container"]
+    src = portal["spec"]["source"]
+    result = subprocess.run(["helm","template",src["helm"]["releaseName"],str(ROOT/"charts"/"saw-portal-container"),
+                             "--namespace",portal["spec"]["destination"]["namespace"],"-f","-"],
+                            input=json.dumps(src["helm"].get("valuesObject") or yaml.safe_load(src["helm"]["values"])),
+                            text=True,capture_output=True)
+    assert result.returncode != 0 and "is not a DNS name" in result.stderr
+
+
+def test_the_workspace_volume_is_seeded_like_upstream_openshell():
+    """The workspace PVC is the sandbox's /sandbox. A Job seeds it once from
+    the image with the stock runtime's seed-workspace, as the upstream driver's
+    init container does for its own workspace volume."""
+    resources = pull_grant_render("ghcr.io/example/saw-kubernetes-runtime@sha256:" + "b" * 64)
+    seed, = [r for r in resources if r["kind"] == "Job" and r["metadata"]["name"].startswith(f"seed-{U}-")]
+    spec = seed["spec"]["template"]["spec"]
+    assert spec["serviceAccountName"] == "saw-workspace-seed" and spec["automountServiceAccountToken"] is False
+    init, = spec["initContainers"]
+    defaults = yaml.safe_load((ROOT/"charts/saw-portal-container/values.yaml").read_text())["driverDefaults"]
+    assert init["image"] == defaults["runtimeImage"]
+    assert init["command"] == ["/openshell-sandbox", "copy-self", "/.openshell/runtime/openshell-sandbox"]
+    container, = spec["containers"]
+    expected = (SITE.get("targets", {}).get("default/notebook", {}).get("image")
+                or SITE["stack"]["gateway"]["values"]["kubernetes"]["workload"]["image"])
+    assert container["image"] == expected
+    assert container["command"] == ["/.openshell/runtime/openshell-sandbox", "seed-workspace"]
+    assert {"name": "workspace", "mountPath": "/mnt/openshell-workspace"} in container["volumeMounts"]
+    assert {"name": "workspace", "persistentVolumeClaim": {"claimName": "workspace-" + U}} in spec["volumes"]
+    assert seed["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "2"
+    assert any(r["kind"] == "ServiceAccount" and r["metadata"]["name"] == "saw-workspace-seed" for r in resources)
+
+
+def test_the_admission_policy_admits_only_the_registered_seed():
+    top = render("saw-users","portal-ws-"+U,"saw-portal",{"global":GLOBAL,"users":[user()],"containerSites":{U:copy.deepcopy(SITE)}})
+    portal, = [a for a in top if a["kind"]=="Application" and a["spec"]["source"]["path"]=="charts/saw-portal-container"]
+    apps = [r for r in child(portal) if r["kind"]=="Application"]
+    policy, = [a for a in apps if a["metadata"]["name"].endswith("-policy")]
+    vap, = [r for r in child(policy) if r["kind"] == "ValidatingAdmissionPolicy"]
+    text = json.dumps(vap)
+    assert "saw-workspace-seed" in text and "seed-workspace" in text
+    assert f"seed-{U}-" in text and f"workspace-{U}" in text

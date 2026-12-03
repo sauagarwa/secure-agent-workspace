@@ -650,6 +650,9 @@ tree_digest = _saw_core.tree_digest
 # mount; how podman reports the mount (see sandbox_harness_mount). The 0.1.x
 # admission rules above are from the v0.1.2 source.
 
+# The model-entry values SAW replaced, per model, so a setting removed from
+# the profile can be restored (ProfileApplier.mark_reasoning_model).
+MODEL_SETTINGS_STATE = "/sandbox/.openclaw/saw-model-settings.json"
 HARNESS_MARKER = ".saw-harness-revision"  # written into the volume with the bundle
 HARNESS_VOLUME_PREFIX = "saw-harness-"
 HARNESS_VOLUME_LABEL = "saw.redhat.com/harness-volume"
@@ -2223,6 +2226,10 @@ INSTANCE_LABEL_KEY = "saw.redhat.com/instance"
 # GPU attachment is fixed at creation. A missing label means no GPU, so
 # upgrading existing CPU sandboxes does not recreate them.
 GPU_LABEL_KEY = "saw.redhat.com/gpu"
+# A generic sandbox's setup files and scripts are part of its start command,
+# fixed at creation: their digest is a label, and a change recreates the
+# sandbox (its /sandbox is carried over). Unset means no setup.
+SETUP_LABEL_KEY = "saw.redhat.com/setup"
 
 # OpenShell 0.0.116 and 0.1.2 print the two kinds differently (confirmed on
 # a 0.0.116 guest, and the same in the 0.1.2 CLI): `sandbox get` human text
@@ -3418,6 +3425,40 @@ class ProfileApplier:
             have = _label_from_text(got.out, GPU_LABEL_KEY)
         return have == gpu_label(sb)
 
+    def sandbox_setup_ok(self, ws, sb):
+        """The sandbox was created with the setup its profile has now."""
+        got = self.cli("sandbox", "get", sb.name, *ws_args(ws.name), "--output", "json",
+                       check=False, quiet=True)
+        have = _label_from_json(got.out, SETUP_LABEL_KEY) if got.ok else None
+        if have is None:
+            got = self.cli("sandbox", "get", sb.name, *ws_args(ws.name),
+                           check=False, quiet=True)
+            if not got.ok:
+                return True  # Never recreate on a read failure.
+            have = _label_from_text(got.out, SETUP_LABEL_KEY)
+        return have == setup_digest(sb.setup)
+
+    def sandbox_command(self, ws, sb):
+        """`sleep infinity`, or for a generic sandbox with setup, the script
+        that writes its files and runs its scripts first (setup_script)."""
+        if not sb.setup:
+            return SETUP_MAIN
+        env = {"SAW_WORKSPACE": ws.name, "SAW_SANDBOX": sb.name}
+        info = sb.inference_values or {}
+        if info:
+            provider = next((p for p in ws.providers
+                             if p.enabled and p.name == info.get("providerRef")), None)
+            protocol = info.get("protocol", "")
+            # "" is the protocol's (or provider type's) own API.
+            base_url = (info.get("baseUrl") or NATIVE_BASE_URLS.get(provider.type if provider else "", "")
+                        or PROTOCOL_NATIVE_BASE_URLS.get(protocol, ""))
+            env.update(SAW_INFERENCE_PROTOCOL=protocol, SAW_INFERENCE_BASE_URL=base_url,
+                       SAW_INFERENCE_MODEL=info.get("model", ""))
+            if provider is not None:
+                env["SAW_INFERENCE_KEY_ENV"] = credential_env_name(provider.type,
+                                                                   self.provider_profiles) or ""
+        return setup_script(sb.setup, env)
+
     def sandbox_gateway_ca_ok(self, ws, sb):
         return self.sandbox_label_matches(ws, sb, "saw.redhat.com/gateway-ca", self.gateway_ca_label)
 
@@ -3700,6 +3741,9 @@ class ProfileApplier:
             elif not self.sandbox_gpu_ok(ws, sb):
                 self.begin_migration(ws, sb, labels, reason="a different GPU request")
                 state = "missing"
+            elif not self.sandbox_setup_ok(ws, sb):
+                self.begin_migration(ws, sb, labels, reason="different setup files or scripts")
+                state = "missing"
         if state == "running" and not self.sh.dry_run and not self.sandbox_mounts_ok(ws, sb):
             self.begin_migration(ws, sb, labels, reason="stale or missing trusted mounts")
             state = "missing"
@@ -3753,8 +3797,11 @@ class ProfileApplier:
             # Asks the Podman driver to attach GPU devices via CDI. A no-op
             # request unless the VM itself received a passed-through GPU.
             args += ["--label", f"{GPU_LABEL_KEY}={gpu_label(sb)}", "--gpu", str(sb.gpu_count)]
+        digest = setup_digest(sb.setup)
+        if digest:
+            args += ["--label", f"{SETUP_LABEL_KEY}={digest}"]
         # Keep the sandbox Ready for the follow-up `sandbox exec` setup.
-        args += ["--no-tty", "--detach", "--", "sh", "-c", "sleep infinity"]
+        args += ["--no-tty", "--detach", "--", "sh", "-c", self.sandbox_command(ws, sb)]
         self.cli(*args, timeout=900)
         self.remember("sandbox", ws.name, sb.name)
         if pending:
@@ -4041,9 +4088,18 @@ class ProfileApplier:
         except ValueError as exc:
             raise InstallerError(f"cannot read OpenClaw managed models: {exc}") from None
         thinking = (sb.inference_values or {}).get("thinking", "")
-        if thinking:
-            self.mark_reasoning_model(exec_cmd, oc_env, provider.type, model_id,
-                                      reasoning=thinking != "off")
+        # An explicit reasoning flag wins (MODEL_REASONING=false keeps a
+        # thinking default but sends no reasoning_effort); otherwise any
+        # thinking level but off marks the model as reasoning.
+        reasoning = (sb.inference_values or {}).get("reasoning")
+        if reasoning is None and thinking:
+            reasoning = thinking != "off"
+        limits = {k: (sb.inference_values or {})[k] for k in MODEL_LIMIT_KEYS
+                  if k in (sb.inference_values or {})}
+        # Also with nothing to set: a setting removed since the last apply
+        # restores the model entry's original value (mark_reasoning_model).
+        self.mark_reasoning_model(exec_cmd, oc_env, provider.type, model_id,
+                                  reasoning=reasoning, limits=limits)
         if (sb.inference_values or {}).get("models") or previous or thinking:
             current_models = self.cli(*exec_cmd, "sh", "-c",
                                      f"{oc_env} openclaw config get agents.defaults --json",
@@ -4132,41 +4188,90 @@ class ProfileApplier:
         self.clear_confinement_stop(ws, sb)
         self.install_keepalive(ws, sb)
 
-    def mark_reasoning_model(self, exec_cmd, oc_env, provider_type, model_id, reasoning=True):
-        """Set whether OpenClaw treats a custom provider's model as reasoning.
+    def mark_reasoning_model(self, exec_cmd, oc_env, provider_type, model_id, reasoning=True,
+                             limits=None):
+        """Set whether OpenClaw treats a custom provider's model as reasoning,
+        and its maxTokens / contextWindow when the profile gives them.
 
         OpenClaw knows which of its own models reason; a custom model offers
         only default and off unless its entry says reasoning: true and lists
         the efforts the endpoint accepts (sent as reasoning_effort). Thinking
-        off marks it reasoning: false, so no effort is sent."""
+        off (or reasoning: false) marks it reasoning: false, so no effort is
+        sent.
+
+        Each field SAW sets keeps the value it replaced (MODEL_SETTINGS_STATE),
+        and a setting the profile no longer gives gets that value back, or is
+        removed when there was none. OpenClaw's onboarding keeps an existing
+        model entry's metadata, so without this a cleared setting would stay."""
+        desired = dict(limits or {})
+        if reasoning is not None:
+            desired["reasoning"] = reasoning
+            desired["compat.supportedReasoningEfforts"] = REASONING_EFFORTS if reasoning else None
+        bare = model_id.removeprefix(f"{provider_type}/")
+        state_read = self.cli(*exec_cmd, "sh", "-c",
+                              f"if [ -f {MODEL_SETTINGS_STATE} ]; then cat {MODEL_SETTINGS_STATE}; "
+                              "else printf '{}'; fi", check=False, quiet=True)
+        if self.sh.dry_run:
+            return
+        try:
+            state = json.loads(state_read.out) if state_read.ok else {}
+            if not isinstance(state, dict):
+                raise ValueError
+        except ValueError:
+            state = {}
+        originals = state.get(model_id) if isinstance(state.get(model_id), dict) else {}
+        if not desired and not originals:
+            return
         key = f"models.providers.{shlex.quote(provider_type)}.models"
         found = self.cli(*exec_cmd, "sh", "-c", f"{oc_env} openclaw config get {key} --json",
                          check=False, quiet=True)
-        if self.sh.dry_run:
-            return
         try:
             models = json.loads(found.out) if found.ok else None
         except ValueError:
             models = None
-        bare = model_id.removeprefix(f"{provider_type}/")
         entry = next((m for m in models or [] if isinstance(m, dict) and m.get("id") in (bare, model_id)), None)
         if entry is None:
-            log(f"WARN: {provider_type} has no model entry for '{bare}'; its thinking level "
-                "applies only if OpenClaw already treats it as a reasoning model")
+            if desired:
+                log(f"WARN: {provider_type} has no model entry for '{bare}'; its thinking level "
+                    "and token limits apply only if OpenClaw already has them")
             return
-        compat = entry.setdefault("compat", {})
-        efforts = REASONING_EFFORTS if reasoning else None
-        if entry.get("reasoning") is reasoning and compat.get("supportedReasoningEfforts") == efforts:
-            return
-        entry["reasoning"] = reasoning
-        if reasoning:
-            compat["supportedReasoningEfforts"] = REASONING_EFFORTS
+        before = json.dumps(entry, sort_keys=True)
+
+        def get(field):
+            holder = entry.get("compat", {}) if field.startswith("compat.") else entry
+            name = field.removeprefix("compat.")
+            return {"value": holder[name]} if isinstance(holder, dict) and name in holder else {}
+
+        def put(field, saved):
+            if field.startswith("compat."):
+                compat = entry.setdefault("compat", {})
+                name = field.removeprefix("compat.")
+                if "value" in saved:
+                    compat[name] = saved["value"]
+                else:
+                    compat.pop(name, None)
+                if not compat:
+                    entry.pop("compat")
+            elif "value" in saved:
+                entry[field] = saved["value"]
+            else:
+                entry.pop(field, None)
+
+        for field in sorted(set(desired) | set(originals)):
+            if field in desired:
+                originals.setdefault(field, get(field))
+                put(field, {} if desired[field] is None else {"value": desired[field]})
+            else:
+                put(field, originals.pop(field))
+        if json.dumps(entry, sort_keys=True) != before:
+            self.cli(*exec_cmd, "sh", "-c",
+                     f"{oc_env} openclaw config set {key} {shlex.quote(json.dumps(models))}")
+        if originals:
+            state[model_id] = originals
         else:
-            compat.pop("supportedReasoningEfforts", None)
-            if not compat:
-                entry.pop("compat")
+            state.pop(model_id, None)
         self.cli(*exec_cmd, "sh", "-c",
-                 f"{oc_env} openclaw config set {key} {shlex.quote(json.dumps(models))}")
+                 f"printf '%s\\n' {shlex.quote(json.dumps(state, sort_keys=True))} > {MODEL_SETTINGS_STATE}")
 
     def disable_provider_channels(self, ws, sb, exec_cmd, oc_env):
         """Keep OpenClaw's own chat channel off for a provider that shares

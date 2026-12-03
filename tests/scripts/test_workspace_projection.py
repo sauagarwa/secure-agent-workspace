@@ -163,17 +163,24 @@ def test_mutable_models_are_rejected_before_reading_enrollment_without_receipts(
 
 
 def test_a_generic_sandbox_with_a_custom_inference_provider_needs_the_url():
-    # demo-developer: a generic coder sandbox bound to custom-inference has no
-    # endpoint input, but its Secret and the runtime plan still need the URL.
+    # A generic sandbox bound to custom-inference has no endpoint input, but
+    # the provider's Secret and the runtime plan still need the URL.
+    catalog = copy.deepcopy(CATALOG)
+    generic = copy.deepcopy(catalog["custom-inference"])
+    for ws in generic["workspaces"]:
+        ws["sandboxes"] = [{"name": "coder", "type": "generic", "enabled": True,
+                            "image": "example/coder@sha256:" + "e"*64, "uiRoute": False,
+                            "harnessRequired": False}]
+    catalog["generic-coder"] = generic
     owner, _ = inputs()
-    owner.update(profiles=["demo-developer"])
+    owner.update(profiles=["generic-coder"])
     for key in ("lifecycleVersion", "initialModelInputs", "modelInputs", "desiredState", "restartGeneration"):
         owner.pop(key)
     site = auto_site(owner)
     with pytest.raises(workspace.WorkspaceError, match="set customInferenceURL"):
-        workspace.project_workspace(owner, {}, site, CATALOG, lambda _: {})
+        workspace.project_workspace(owner, {}, site, catalog, lambda _: {})
     owner["customInferenceURL"] = "https://api.inference.example/v1"
-    result = workspace.project_workspace(owner, {}, site, CATALOG, lambda _: {})
+    result = workspace.project_workspace(owner, {}, site, catalog, lambda _: {})
     assert result["containerSites"]["alice"]["customInferenceURL"] == "https://api.inference.example/v1"
 
 
@@ -232,3 +239,16 @@ def test_kata_requires_reviewed_placement_and_reuses_the_same_targets():
     owner["values"]["deployment"]["mode"] = "container"
     with pytest.raises(workspace.WorkspaceError, match="Kata approval"):
         workspace.project_workspace(owner, {}, site, CATALOG)
+
+
+def test_generic_sandboxes_enroll_without_a_tool_gate():
+    # A generic sandbox has no OpenClaw tool hook; agent sandboxes keep theirs.
+    profile = copy.deepcopy(CATALOG["data-science"])
+    for ws in profile["workspaces"]:
+        for sb in ws["sandboxes"]:
+            sb["enabled"] = sb["type"] in ("openclaw", "generic")
+    targets = workspace.sandbox_targets("alice", "a" * 16, profile)
+    by_type = {sb["type"]: f'{ws["name"]}/{sb["name"]}' for ws in profile["workspaces"]
+               for sb in ws["sandboxes"] if sb["enabled"]}
+    assert targets[by_type["generic"]]["toolGate"] is False
+    assert "toolGate" not in targets[by_type["openclaw"]]

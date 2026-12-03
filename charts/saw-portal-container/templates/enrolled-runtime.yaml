@@ -34,6 +34,11 @@ apiVersion: v1
 kind: ServiceAccount
 metadata: {name: saw-gate-preparation, namespace: {{ $ns }}}
 automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: saw-workspace-seed, namespace: {{ $ns }}}
+automountServiceAccountToken: false
 {{- with include "portal.pullNamespace" $e }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -50,6 +55,40 @@ subjects: [{kind: ServiceAccount, name: saw-gate-preparation, namespace: {{ $ns 
 {{- range $key,$target := $targets }}
 {{- $slot := index $b.bindings $key }}
 {{- if ne $slot.workspace.claimName (printf "workspace-%s" $target.base) }}{{ fail "invalid storage binding" }}{{- end }}
+{{- /* The workspace volume is the sandbox's /sandbox (its HOME). As upstream
+OpenShell's Kubernetes driver does for its own workspace volume, seed it once
+from the image's /sandbox with the stock runtime's `seed-workspace` (it copies
+nothing when the volume already carries .openshell-initialized). The image's
+/sandbox must be readable by the namespace UID. */ -}}
+{{- $runtimeImage := dig "gateway" "values" "kubernetes" "workload" "runtimeImage" "" $site.stack | default $.Values.driverDefaults.runtimeImage }}
+{{- $seedImage := $target.image | default (dig "gateway" "values" "kubernetes" "workload" "image" "" $site.stack) }}
+{{- $seedSpec := dict "image" (required "the workspace seed needs the sandbox image" $seedImage) "runtime" $runtimeImage "claim" $slot.workspace.claimName }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: {{ printf "seed-%s-%s" $target.base ($seedSpec | toJson | sha256sum | trunc 10) }}, namespace: {{ $ns }}, annotations: {argocd.argoproj.io/sync-wave: '2'}}
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 1800
+  template:
+    spec:
+      serviceAccountName: saw-workspace-seed
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      initContainers:
+      - name: runtime
+        image: {{ $runtimeImage | quote }}
+        command: [/openshell-sandbox, copy-self, /.openshell/runtime/openshell-sandbox]
+        securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+        volumeMounts: [{name: runtime, mountPath: /.openshell/runtime}]
+      containers:
+      - name: seed
+        image: {{ $seedImage | quote }}
+        command: [/.openshell/runtime/openshell-sandbox, seed-workspace]
+        securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+        volumeMounts: [{name: workspace, mountPath: /mnt/openshell-workspace}, {name: runtime, mountPath: /.openshell/runtime, readOnly: true}]
+      volumes: [{name: runtime, emptyDir: {}}, {name: workspace, persistentVolumeClaim: {claimName: {{ $slot.workspace.claimName }}}}]
 {{- /* Generic sandboxes (toolGate: false in the target) have no gate to prepare. */ -}}
 {{- if eq (toString $target.toolGate) "false" }}
 {{- if or $slot.toolGate $target.ui }}{{ fail "a generic sandbox slot takes no tool gate or UI" }}{{- end }}
@@ -67,9 +106,18 @@ subjects: [{kind: ServiceAccount, name: saw-gate-preparation, namespace: {{ $ns 
 {{- $model = required "public model selection missing" (index $site.requestedModels $target.modelInput) }}
 {{- $job = printf "%s-m%d" $job $publication }}
 {{- end }}
+{{- /* The model's optional settings travel with it, so a changed or cleared
+setting reaches OpenClaw on the restart; {} when none is set. */ -}}
+{{- $settings := dict }}
+{{- if and $model $target.modelSettingInputs }}
+{{- range $setting, $input := $target.modelSettingInputs }}
+{{- with index ($site.requestedModels | default dict) $input }}{{- $_ := set $settings $setting . }}{{- end }}
+{{- end }}
+{{- end }}
 {{- /* Job PodSpecs are immutable. A new artifact or bundle gets a new Job,
 while an unchanged sync keeps the completed publication. */ -}}
 {{- $publicationSpec := dict "version" 2 "image" $e.image "owner" $u "subject" $b.ownerSubject "target" $target "gate" $gate "model" $model "generation" $publication -}}
+{{- if and $model $target.modelSettingInputs }}{{- $_ := set $publicationSpec "settings" $settings }}{{- end }}
 {{- $job = printf "%s-%s" $job ($publicationSpec | toJson | sha256sum | trunc 10) }}
 ---
 apiVersion: batch/v1
@@ -89,7 +137,7 @@ spec:
       containers:
       - name: prep
         image: {{ $e.image | quote }}
-        command: [python3, -m, saw_kubernetes.prepare_gate, --owner, {{ $u | quote }}, --subject, {{ $b.ownerSubject | quote }}, --workspace, {{ $target.workspace }}, --sandbox, {{ $target.sandbox }}{{ with $gate.receiptKey }}, --receipt-key, {{ . | quote }}{{ end }}{{ if $target.ui }}, --browser-proof, /proof/relay-proof{{ end }}{{ if $gate.harness }}, --harness, {{ $gate.harness.name | quote }}, {{ $gate.harness.digest | quote }}{{ end }}{{ if $model }}, --model, {{ $model | quote }}, --model-generation, {{ $publication | quote }}{{ end }}]
+        command: [python3, -m, saw_kubernetes.prepare_gate, --owner, {{ $u | quote }}, --subject, {{ $b.ownerSubject | quote }}, --workspace, {{ $target.workspace }}, --sandbox, {{ $target.sandbox }}{{ with $gate.receiptKey }}, --receipt-key, {{ . | quote }}{{ end }}{{ if $target.ui }}, --browser-proof, /proof/relay-proof{{ end }}{{ if $gate.harness }}, --harness, {{ $gate.harness.name | quote }}, {{ $gate.harness.digest | quote }}{{ end }}{{ if $model }}, --model, {{ $model | quote }}, --model-generation, {{ $publication | quote }}{{ end }}{{ if and $model $target.modelSettingInputs }}, --model-settings, {{ $settings | toJson | quote }}{{ end }}]
         securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
         volumeMounts: [{name: gate, mountPath: /volume}{{ if $target.ui }}, {name: proof, mountPath: /proof, readOnly: true}{{ end }}{{ if $gate.harness }}, {name: bom, mountPath: /bom, readOnly: true}{{ end }}]
       volumes: [{name: gate, persistentVolumeClaim: {claimName: {{ $gate.trusted.claimName }}}}{{ if $target.ui }}, {name: proof, secret: {secretName: ui-{{ $target.relayID }}-browser-proof, items: [{key: relay-proof, path: relay-proof}]}}{{ end }}{{ if $gate.harness }}, {name: bom, configMap: {name: saw-bom-profiles}}{{ end }}]

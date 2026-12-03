@@ -7,10 +7,12 @@ No API calls, secret reads or mutations happen during compilation.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import re
 import uuid
 from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
 
 from .core import shared
 from . import harness
@@ -89,11 +91,15 @@ def _claim(binding, workspace, mount_path, volume_name):
 
 def _storage(binding, workspace):
     mapping(binding, {"workspace", "mounts", "resources", "browser", "toolGate"}, {"workspace"}, "sandbox binding")
-    volume, mount, reference = _claim(binding["workspace"], workspace, "/sandbox/workspace", "saw-workspace")
+    # As upstream OpenShell does for its own workspace volume: the retained
+    # workspace is /sandbox itself (the sandbox's HOME), seeded once from the
+    # image's /sandbox by `openshell-sandbox seed-workspace` (saw-portal-container
+    # seed Job), so an image's home is writable for the namespace UID.
+    volume, mount, reference = _claim(binding["workspace"], workspace, "/sandbox", "saw-workspace")
     if reference["name"].startswith(("saw-gate-", "saw-audit-")):
         raise ContractError("reserved tool PVC cannot be used as a workspace")
     if binding["workspace"]["readOnly"]:
-        raise ContractError("/sandbox/workspace must be writable")
+        raise ContractError("/sandbox must be writable")
     volumes, mounts, refs = [volume], [mount], [reference]
     if "toolGate" in binding:
         gate = binding["toolGate"]
@@ -123,8 +129,8 @@ def _storage(binding, workspace):
         mapping(item, {"claimName", "uid", "readOnly", "mountPath"},
                 {"claimName", "uid", "readOnly", "mountPath"}, "mount")
         path = item["mountPath"]
-        # The driver reserves /sandbox itself. Mount the retained workspace below it. Additional data may
-        # only mount under /data, never over trusted/runtime/configuration trees.
+        # The retained workspace is /sandbox. Additional data may only mount
+        # under /data, never over trusted/runtime/configuration trees.
         if not isinstance(path, str) or not (path == "/data" or path.startswith("/data/")):
             raise ContractError("additional mounts must be at /data or below it")
         if str(PurePosixPath(path)) != path or ".." in PurePosixPath(path).parts or any(ord(c) < 32 for c in path):
@@ -171,10 +177,62 @@ def compile_profile(profile_dir, config):
     return compile_profile_files(files, config)
 
 
+def _model_settings(info):
+    """The model entry's extra fields and the thinking default, as the VM
+    installer applies them: an explicit reasoning flag wins; otherwise any
+    thinking level but off marks the model as reasoning (with the efforts
+    OpenClaw sends as reasoning_effort)."""
+    entry = {key: info[key] for key in ("contextWindow", "maxTokens") if key in info}
+    thinking = info.get("thinking", "")
+    reasoning = info.get("reasoning")
+    if reasoning is None and thinking:
+        reasoning = thinking != "off"
+    if reasoning is not None:
+        entry["reasoning"] = reasoning
+        if reasoning:
+            entry["compat"] = {"supportedReasoningEfforts": list(shared.REASONING_EFFORTS)}
+    return entry, thinking
+
+
+# With a mutable model, the settings read from inputs come from the gate's
+# model.json with the model, so an owner's later change (or clearing one)
+# reaches OpenClaw on restart. The rules are _model_settings's.
+PUBLISHED_SETTINGS_JS = """
+if (selection.settings !== undefined &&
+    (typeof selection.settings !== 'object' || selection.settings === null || Array.isArray(selection.settings)))
+  throw new Error('invalid published model settings');
+const published = (() => {
+  const settings = Object.assign(@SAW_LITERAL_SETTINGS@, selection.settings ?? {});
+  for (const [key, value] of Object.entries(settings)) {
+    const ok = key === 'thinking' ? @SAW_THINKING_LEVELS@.includes(value)
+      : key === 'reasoning' ? typeof value === 'boolean'
+      : (key === 'maxTokens' || key === 'contextWindow') && Number.isSafeInteger(value) && value > 0;
+    if (!ok) throw new Error('invalid published model settings');
+  }
+  const entry = {};
+  for (const key of ['contextWindow', 'maxTokens']) if (key in settings) entry[key] = settings[key];
+  const thinking = settings.thinking ?? '';
+  const reasoning = settings.reasoning ?? (thinking ? thinking !== 'off' : undefined);
+  if (reasoning !== undefined) {
+    entry.reasoning = reasoning;
+    if (reasoning) entry.compat = {supportedReasoningEfforts: @SAW_REASONING_EFFORTS@};
+  }
+  return {entry, thinking};
+})();
+"""
+
+
+def _published_settings_js(literal):
+    return (PUBLISHED_SETTINGS_JS
+            .replace("@SAW_LITERAL_SETTINGS@", json.dumps(literal, sort_keys=True))
+            .replace("@SAW_THINKING_LEVELS@", json.dumps(list(shared.THINKING_LEVELS)))
+            .replace("@SAW_REASONING_EFFORTS@", json.dumps(list(shared.REASONING_EFFORTS))))
+
+
 HOST_AUTOMATIONS_OFF_LINE = "export OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1\n"
 
 
-def _openclaw_startup(kind, info, host_automations=False):
+def _openclaw_startup(kind, info, host_automations=False, published_settings=False):
     # The env var the agent reads its key's placeholder from: the same table the
     # VM installer uses (custom-inference is the deployment's own profile).
     key_env = ("CUSTOM_INFERENCE_API_KEY" if kind == "custom-inference"
@@ -182,6 +240,19 @@ def _openclaw_startup(kind, info, host_automations=False):
     endpoint = info.get("baseUrl") or shared.NATIVE_BASE_URLS[kind]
     provider_id = shared.openclaw_managed_provider_id(kind)
     timeout = info.get("timeoutSeconds", 0)
+    if published_settings:
+        # `published` is defined with the published selection (see compile).
+        model_entry = "Object.assign({id: model, name: model}, published.entry)"
+        defaults = ("if (published.thinking) config.agents.defaults.models = "
+                    "{['@SAW_PROVIDER_ID@/' + model]: {params: {thinking: published.thinking}}};\n")
+    else:
+        entry, thinking = _model_settings(info)
+        # Unchanged text when there are no settings, so existing pods keep their command.
+        model_entry = ("{id: model, name: model}" if not entry else
+                       "Object.assign({id: model, name: model}, " + json.dumps(entry, sort_keys=True) + ")")
+        defaults = ("" if not thinking else
+                    "config.agents.defaults.models = {['@SAW_PROVIDER_ID@/' + model]: "
+                    "{params: {thinking: " + json.dumps(thinking) + "}}};\n")
     script = Path(__file__).with_name("openclaw.sh").read_text()
     if script.count(HOST_AUTOMATIONS_OFF_LINE) != 1:
         raise ContractError("openclaw.sh must set the host-automation kill switch exactly once")
@@ -190,12 +261,33 @@ def _openclaw_startup(kind, info, host_automations=False):
         script = script.replace(HOST_AUTOMATIONS_OFF_LINE,
                                 "# Host-executed automations are enabled by this sandbox's profile.\n")
     return (script
+            .replace("@SAW_MODEL_ENTRY@", model_entry)
+            .replace("@SAW_MODEL_DEFAULTS@\n", defaults)
             .replace("@SAW_PROVIDER_KEY@", json.dumps(provider_id))
             .replace("@SAW_BASE_URL@", json.dumps(endpoint))
             .replace("@SAW_TIMEOUT@", f"timeoutSeconds: {timeout}, " if timeout else "")
             .replace("@SAW_API@", "anthropic-messages" if info["protocol"] == "anthropic" else "openai-completions")
             .replace("@SAW_KEY_ENV@", key_env)
             .replace("@SAW_PROVIDER_ID@", provider_id))
+
+
+# A keyed custom inference endpoint: HTTPS on port 443, a DNS name, ending /v1
+# (the same rule as projection's custom_inference_url). The governance profile
+# names the host the key may reach but cannot require TLS, so the runtime
+# refuses anything that would send the key in cleartext.
+KEYED_CUSTOM_URL = re.compile(r"https://[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::443)?(?:/[A-Za-z0-9_-]+)*/v1")
+
+
+def keyed_custom_url(endpoint):
+    if not isinstance(endpoint, str) or not KEYED_CUSTOM_URL.fullmatch(endpoint):
+        raise ContractError("custom inference endpoint is not approved: a keyed endpoint "
+                            "needs an HTTPS base URL on port 443 ending in /v1")
+    try:
+        ipaddress.ip_address(urlsplit(endpoint).hostname)
+    except ValueError:
+        return endpoint
+    raise ContractError("custom inference endpoint is not approved: a keyed endpoint "
+                        "needs a DNS name, not an IP address")
 
 
 def _compatible_inference(workspace, sandbox, config):
@@ -210,17 +302,25 @@ def _compatible_inference(workspace, sandbox, config):
     endpoint = (config.get("customInferenceURL") if custom else
                 shared.NATIVE_BASE_URLS.get(provider.type) or shared.PROTOCOL_NATIVE_BASE_URLS[protocol])
     if custom:
-        try:
-            # The same base-URL check the VM installer applies; where the key
-            # may go is the governance profile's decision.
-            shared.check_base_url(endpoint)
-        except (ValueError, TypeError) as exc:
-            raise ContractError("custom inference endpoint is not approved") from exc
+        # Custom inference is keyed in container mode (compile refuses a
+        # keyless one), so the key's endpoint must be HTTPS:443.
+        keyed_custom_url(endpoint)
     inputs = config.get("modelInputs", {})
     credentials = {(b["secret"], b["key"]) for b in config.get("credentialBindings", [])}
+    # The optional model settings (thinking, reasoning, maxTokens,
+    # contextWindow) this sandbox's profile reads from its inference Secret.
+    # Like the model, the runtime takes them from public inputs; absent is "".
+    settings = set()
+    for name in shared.MODEL_SETTING_KEYS:
+        src = (sandbox.inference or {}).get(name)
+        ref = src.get("secretKeyRef") if isinstance(src, dict) else None
+        if isinstance(ref, dict) and ref.get("name") == provider.credential_secret:
+            settings.add(ref.get("key"))
     def read_model(secret, key):
         if secret != provider.credential_secret or (secret, key) in credentials:
             raise ContractError("model input is outside the public inference binding")
+        if key in settings:
+            return inputs.get(secret + "." + key, "")
         if custom and key == "url":
             return endpoint
         if custom and key != "model":
@@ -267,6 +367,8 @@ def compile_profile_files(files, config, gateway_profiles=None):
         # Parser errors may contain input snippets. The controller publishes
         # status; do not accidentally turn that into a profile/secret echo.
         raise ContractError("profile documents fail shared SAW schema or semantic validation") from None
+    # approvedCredentialFreeProviders is no longer written or used, but stays
+    # accepted: enrollments published before it was removed still carry it.
     mapping(config, {"ownerID", "namespace", "namespaceUID", "ownerSubject", "mode",
                      "workloadRuntimeClass", "workloadRuntimeClassUID", "workloadRuntimeClassDigest", "bindings",
                      "approvedCredentialFreeProviders", "gatewayVersion", "retiredSandboxes", "modelInputs", "credentialBindings", "customInferenceURL"},
@@ -350,13 +452,40 @@ def compile_profile_files(files, config, gateway_profiles=None):
             if sandbox.ui and (sandbox.type not in ("openclaw","nemoclaw") or sandbox.ui != {"route": True}
                                or not bindings.get(f"{ws_name}/{sandbox.name}", {}).get("browser")):
                 raise ContractError("UI route capability requires the matching approved OpenClaw browser binding")
+            if sandbox.setup:
+                # Profile setup: files and scripts the generic sandbox runs
+                # before its main command (shared.setup_script, as on VMs).
+                problems = (["setup is only for generic sandboxes"] if sandbox.type != "generic"
+                            else shared.setup_problems(sandbox.setup))
+                if problems:
+                    raise ContractError("invalid sandbox setup: " + "; ".join(problems))
+                setup_env = {"SAW_WORKSPACE": ws_name, "SAW_SANDBOX": sandbox.name}
+                if sandbox.inference:
+                    inference_provider, info = _compatible_inference(workspace, sandbox, config)
+                    if not any(p["metadata"]["name"] == inference_provider.name and p.get("credentialRef")
+                               for p in providers):
+                        raise ContractError("setup inference requires an explicitly bound credential")
+                    kind = inference_provider.type
+                    setup_env.update(
+                        SAW_INFERENCE_PROTOCOL=info["protocol"], SAW_INFERENCE_BASE_URL=info["baseUrl"],
+                        SAW_INFERENCE_MODEL=info["model"],
+                        SAW_INFERENCE_KEY_ENV=("CUSTOM_INFERENCE_API_KEY" if kind == "custom-inference"
+                                               else shared.PROVIDER_CRED_MAP.get(kind, "")))
+                command = ["sh", "-c", shared.setup_script(sandbox.setup, setup_env)]
             if sandbox.type in ("openclaw", "nemoclaw"):
                 inference_provider, info = _compatible_inference(workspace, sandbox, config)
                 if not any(p["metadata"]["name"] == inference_provider.name and p.get("credentialRef")
                            for p in providers):
                     raise ContractError("agent requires an explicitly bound inference credential")
                 kind = inference_provider.type
-                script = _openclaw_startup(kind, info, sandbox.host_automations)
+                gate_binding = bindings.get(f"{ws_name}/{sandbox.name}", {}).get("toolGate", {})
+                # Settings from inputs: with a mutable model they are published with it.
+                input_settings = ([k for k in shared.MODEL_SETTING_KEYS
+                                   if isinstance((sandbox.inference or {}).get(k), dict)]
+                                  if gate_binding.get("modelSelector") is True else [])
+                literal_settings = {k: info[k] for k in shared.MODEL_SETTING_KEYS
+                                    if k in info and k not in input_settings}
+                script = _openclaw_startup(kind, info, sandbox.host_automations, bool(input_settings))
                 browser = bindings.get(f"{ws_name}/{sandbox.name}", {}).get("browser")
                 extra = ""
                 if browser is not None:
@@ -376,7 +505,8 @@ def compile_profile_files(files, config, gateway_profiles=None):
                              "allowLoopback:true,deviceAutoApprove:{enabled:true,scopes:['operator.read','operator.write']}}};\n")
                 script = script.replace("@SAW_BROWSER_CONFIG@\n", extra)
                 command = ["sh", "-ec", script, "saw-openclaw", info["model"]]
-            elif sandbox.type != "generic" or sandbox.inference:
+            elif sandbox.type != "generic" or (sandbox.inference and not sandbox.setup):
+                # A generic sandbox's inference settings reach it only through setup.
                 raise ContractError("agent or inference capability is not yet ported to Kubernetes")
             if not IMAGE.fullmatch(sandbox.image):
                 raise ContractError("sandbox image must be pinned by sha256 digest")
@@ -420,7 +550,7 @@ if (!Number.isSafeInteger(selection.generation) || selection.generation < 1 ||
     typeof selection.model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(selection.model))
   throw new Error('invalid published model');
 const model = selection.model;
-""")
+""" + (_published_settings_js(literal_settings) if input_settings else ""))
                     if kind in {"custom-inference", "nvidia"}:
                         command[2] = command[2].replace("[A-Za-z0-9._-]{0,99}", r"[A-Za-z0-9._\/-]{0,99}")
                     script = script.replace("for (const path of treeFiles(root).sort()) {",

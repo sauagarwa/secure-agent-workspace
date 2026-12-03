@@ -79,6 +79,30 @@
               "kind": "text",
               "required": true,
               "title": "Model"
+            },
+            {
+              "key": "thinking",
+              "kind": "text",
+              "required": false,
+              "title": "Default thinking level"
+            },
+            {
+              "key": "reasoning",
+              "kind": "text",
+              "required": false,
+              "title": "Reasoning model (true or false)"
+            },
+            {
+              "key": "max_tokens",
+              "kind": "text",
+              "required": false,
+              "title": "Maximum output tokens"
+            },
+            {
+              "key": "context_window",
+              "kind": "text",
+              "required": false,
+              "title": "Context window (tokens)"
             }
           ],
           "provider": "custom-inference",
@@ -113,6 +137,12 @@
               "harnessRequired": false,
               "image": "ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686",
               "modelInput": "inference.model",
+              "modelSettingInputs": {
+                "contextWindow": "inference.context_window",
+                "maxTokens": "inference.max_tokens",
+                "reasoning": "inference.reasoning",
+                "thinking": "inference.thinking"
+              },
               "name": "notebook",
               "type": "openclaw",
               "uiRoute": true
@@ -366,6 +396,60 @@
               "enabled": true,
               "harnessRequired": false,
               "image": "ghcr.io/validatedpatterns-sandbox/saw-opencode:latest",
+              "name": "coder",
+              "type": "generic",
+              "uiRoute": false
+            }
+          ]
+        }
+      ]
+    },
+    "opencode": {
+      "dedicatedEndpointSecrets": [
+        "inference"
+      ],
+      "description": "Coding agent (opencode) on the OpenShell community base image, backed by a custom OpenAI-compatible endpoint",
+      "harnessRequired": false,
+      "secrets": {
+        "inference": {
+          "fields": [
+            {
+              "key": "api_key",
+              "kind": "secret",
+              "required": true,
+              "title": "API key"
+            },
+            {
+              "key": "url",
+              "kind": "url",
+              "required": true,
+              "title": "Endpoint base URL (OpenAI-compatible, ending in /v1)"
+            },
+            {
+              "key": "model",
+              "kind": "text",
+              "required": true,
+              "title": "Model"
+            }
+          ],
+          "provider": "custom-inference",
+          "providers": [
+            "custom-inference"
+          ]
+        }
+      },
+      "workspaces": [
+        {
+          "description": "Coding agent (opencode) on the OpenShell community base image, backed by a custom OpenAI-compatible endpoint",
+          "enabled": true,
+          "name": "default",
+          "sandboxes": [
+            {
+              "enabled": true,
+              "endpointInput": "inference.url",
+              "harnessRequired": false,
+              "image": "ghcr.io/nvidia/openshell-community/sandboxes/base@sha256:aeef1c63f00e2913ea002ccb3aaf925f338b5c5d70e63576f0d95c16a138044e",
+              "modelInput": "inference.model",
               "name": "coder",
               "type": "generic",
               "uiRoute": false
