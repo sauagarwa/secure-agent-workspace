@@ -23,6 +23,9 @@ configMapGenerator:
   - name: governance-interceptor-extra-profiles
     files:
       - custom-inference.yaml
+      # demo-developer (docs/demo-two-profiles.md)
+      - devx-demo-github.yaml
+      - packages-readonly.yaml
       - calendar.yaml
       - mattermost.yaml
       - mailpit.yaml

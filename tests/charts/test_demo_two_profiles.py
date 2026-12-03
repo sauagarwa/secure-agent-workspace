@@ -158,9 +158,12 @@ def test_agent_slot_still_requires_its_gate():
 
 
 def test_github_profile_reaches_one_repository_without_graphql_merge_or_delete():
-    profile = yaml.safe_load((ROOT / "charts/governance-policy/profiles/devx-demo-github.yaml").read_text())
-    assert profile == yaml.safe_load(
-        (ROOT / "charts/openshell-saw/files/provider-profiles/devx-demo-github.yaml").read_text())
+    profile = yaml.safe_load((ROOT / "overrides/governance-profiles/devx-demo-github.yaml").read_text())
+    # Published by the deployment (like custom-inference), not shipped: the
+    # container runtime accepts it without a new image.
+    assert not (ROOT / "charts/openshell-saw/files/provider-profiles/devx-demo-github.yaml").exists()
+    listed = yaml.safe_load((ROOT / "overrides/governance-profiles/kustomization.yaml").read_text())
+    assert {"devx-demo-github.yaml", "packages-readonly.yaml"} <= set(listed["configMapGenerator"][0]["files"])
     assert len(profile["credentials"]) == 1 and profile["credentials"][0]["env_vars"][0] == "GH_TOKEN"
     for endpoint in profile["endpoints"]:
         assert endpoint["enforcement"] == "enforce" and "access" not in endpoint
@@ -177,6 +180,6 @@ def test_developer_profile_uses_a_keyless_package_profile_and_no_env():
     sandbox = yaml.safe_load((ROOT / "charts/saw-bom/profiles/demo-developer/default/sandbox.yaml").read_text())
     coder = sandbox["spec"]["sandboxes"][0]
     assert coder["type"] == "generic" and "env" not in coder and "inference" not in coder
-    packages = yaml.safe_load((ROOT / "charts/governance-policy/profiles/packages-readonly.yaml").read_text())
+    packages = yaml.safe_load((ROOT / "overrides/governance-profiles/packages-readonly.yaml").read_text())
     assert not packages.get("credentials")
     assert all(e["access"] == "read-only" for e in packages["endpoints"])

@@ -10,7 +10,7 @@ spec:
       type: custom-inference
       credentialSecret: inference
       credentialSecretKey: api_key
-    # GitHub for ONE repository (charts/governance-policy/profiles/
+    # GitHub for ONE repository (overrides/governance-profiles/
     # devx-demo-github.yaml): its REST paths and git endpoints only; no
     # GraphQL, merge or deletes. Pair it with a fine-grained token for that
     # repository, so the token and the policy each hold the boundary.

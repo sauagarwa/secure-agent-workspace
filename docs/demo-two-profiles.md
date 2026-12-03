@@ -65,17 +65,20 @@ or proxy change was needed.
 |---|---|
 | Sandbox image: AIPCC agentic runtime + opencode 1.19.6 (locked) + gh 2.106.0 (checksummed) | `images/saw-opencode/`, `.github/workflows/build-opencode-image.yml` |
 | BOM profile `demo-developer`: generic sandbox `coder`; providers `custom-inference`, `devx-demo-github`, keyless `packages-readonly` | `charts/saw-bom/profiles/demo-developer/` |
-| `devx-demo-github`: REST paths and git smart-HTTP for `sauagarwa/devx-demo` only; no `/graphql`, no `PUT …/merge`, no `DELETE` | `charts/governance-policy/profiles/devx-demo-github.yaml` |
-| `packages-readonly`: PyPI and npm, read-only, keyless | `charts/governance-policy/profiles/packages-readonly.yaml` |
+| `devx-demo-github`: REST paths and git smart-HTTP for `sauagarwa/devx-demo` only; no `/graphql`, no `PUT …/merge`, no `DELETE` | `overrides/governance-profiles/devx-demo-github.yaml` |
+| `packages-readonly`: PyPI and npm, read-only, keyless | `overrides/governance-profiles/packages-readonly.yaml` |
 | Container support for generic sandboxes: no tool-gate binding or gate-preparation Job for a non-agent sandbox; agent slots unchanged | `charts/saw-users/files/workspace.py`, `charts/saw-portal-container/files/enroll.py`, `.../templates/enrolled-runtime.yaml` |
 | The application repository's initial content (Kudos Board, CI on kind, `AGENTS.md`, opencode skills, presenter scripts) | `demo/devx-demo/` |
 | Fallback implementation of both features, tested | `demo/devx-demo-reference/` |
 | In-sandbox setup and a harmless boundary probe | `demo/devx-demo-sandbox/` |
 
-Why shipped profiles: container workspaces bind a credential only to a
-profile shipped in the runtime image (or the site's custom-inference URL),
-so `devx-demo-github` lives in `charts/governance-policy/profiles` and needs
-a runtime image built from this branch.
+Both profiles are published by the deployment in
+`overrides/governance-profiles`, the same way VM workspaces get theirs:
+Argo CD hands them to the governance interceptor, which serves them to the
+VM and container gateways. The container runtime enforces whatever the
+interceptor serves through the gateway and keeps no copy of the profiles
+(branch `feat/container-published-profiles`), so a new profile needs no
+new runtime image.
 
 ### The one-repository boundary
 
@@ -107,7 +110,7 @@ agent only adds a branch, a pull request and comments, so
 | Phase | Work | Exit criteria |
 |---|---|---|
 | 1 Branch (done) | Everything above; `tests/charts/test_demo_two_profiles.py`; catalog regenerated. | Chart, portal and runtime suites pass locally. |
-| 2 Images | Build `saw-opencode` and a `saw-kubernetes-runtime` from this branch (it ships `devx-demo-github`); pin both digests. | `opencode --version`, `gh`, `git`, `pip` in the image. |
+| 2 Images | Build `saw-opencode`; pin its digest. The runtime change ships with the next published `saw-kubernetes-runtime`. | `opencode --version`, `gh`, `git`, `pip` in the image. |
 | 3 Cluster | `scripts/demo-sources.sh install/profiles/seed alice`; users `alice` (VM) and `bob` (container) in `overrides/saw-users.yaml`; GitHub token in Vault. | Both workspaces Ready; `boundary-check.sh` all "ok". |
 | 4 Rehearse | Three full runs with the target model; record a fallback video. | Issue to green pull request in under 10 minutes, 3 of 3. |
 
@@ -120,7 +123,7 @@ agent only adds a branch, a pull request and comments, so
 | V3 | `git push` with `http.extraheader: Authorization: Bearer <placeholder>` is accepted once substituted. | Basic-auth form, or push through the contents API. |
 | V4 | Binary matching for git (`git-remote-https`) and opencode's real binary path. | Add the observed real paths. |
 | V5 | opencode loads `@ai-sdk/openai-compatible` without a runtime npm install (else `packages-readonly` allows npm). | Pre-seed opencode's cache in the image. |
-| V6 | The runtime accepts a keyless shipped profile (`packages-readonly`) as credential-free. | Fold its endpoints into `devx-demo-github` (credentialed). |
+| V6 | The interceptor serves both published profiles at platform scope (`source: interceptor/...`) to the container gateway. | Check `GetProviderProfile` from the reconciler's log. |
 | V7 | Radicale `read-only` access covers the reader's GET of a collection; Mailpit `/livez` and `/readyz` probes on 1.31. | `access: read-write` with GET-only rules; TCP probes. |
 | V8 | The tool-gate policy hash and container harness binding with the generated `config.json`. | Pin `config.json` as a static file per demo user. |
 
