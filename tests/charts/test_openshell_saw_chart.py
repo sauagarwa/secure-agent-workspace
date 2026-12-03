@@ -560,8 +560,6 @@ DEFAULT_EGRESS_HOSTS = [
     "api.anthropic.com",
     "api.tavily.com",
     "registry.npmjs.org",
-    "pypi.org",
-    "files.pythonhosted.org",
     "github.com",
     "api.github.com",
     "api-1.github.com",

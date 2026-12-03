@@ -8,6 +8,8 @@ id: packages-readonly
 display_name: Package registries (read-only)
 description: Download packages from PyPI and npm
 category: package_registry
+# Keyless: no credential is involved.
+credentials: []
 endpoints:
   - host: pypi.org
     port: 443

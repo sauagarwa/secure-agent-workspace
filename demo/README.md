@@ -63,10 +63,10 @@ Mattermost's user is `alice` with the same password.
    #     - {name: provider, value: devx-demo-github}
    ```
 
-3. **Images.** Build `images/saw-opencode` (the `build-opencode-image`
-   workflow, or `podman build images/saw-opencode`) and a
-   `saw-kubernetes-runtime` from this branch (it ships the
-   `devx-demo-github` profile). Pin both by digest:
+3. **Image.** Build `images/saw-opencode` (the `build-opencode-image`
+   workflow, or `podman build images/saw-opencode`) and pin it by digest.
+   The `devx-demo-github` and `packages-readonly` profiles are published from
+   `overrides/governance-profiles`, so no runtime image is built for them.
 
    ```yaml
    # overrides/saw-container-defaults.yaml
@@ -74,8 +74,6 @@ Mattermost's user is `alice` with the same password.
      profileImageOverrides:
        demo-developer:
          coder: ghcr.io/<owner>/saw-opencode@sha256:<digest>
-     automaticEnrollment:
-       image: ghcr.io/<owner>/saw-kubernetes-runtime@sha256:<digest>
    ```
 
 4. **User.** Add bob to `overrides/saw-users.yaml`:
