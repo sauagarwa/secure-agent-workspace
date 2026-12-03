@@ -42,7 +42,7 @@ containerDefaults:
     # runtime. Swap back to the upstream CI image once PR 182 merges.
     # test/opencode-live: built in-cluster (saw-component-builds) from this
     # branch; was ghcr.io/sauagarwa/saw-kubernetes-runtime@sha256:d35224c3f03099b13af28a0c5c8cbeab72032bffd1a0f8de022aafa027afd228
-    image: image-registry.openshift-image-registry.svc:5000/saw-component-builds/saw-kubernetes-runtime@sha256:e4737772371159ab27e60d34613ab987f2e8056f6d8672788b148eee0dfc3fdc
+    image: image-registry.openshift-image-registry.svc:5000/saw-component-builds/saw-kubernetes-runtime@sha256:5586fccb07d2d7a6b595ed4ff461e47173248be5475b7bd26030f53270d27038
     buildNamespace: saw-component-builds
     relay:
       keycloakNamespace: saw-keycloak
