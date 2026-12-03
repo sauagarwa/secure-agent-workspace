@@ -32,7 +32,7 @@ binaries:
   - /usr/local/bin/python3
   - /usr/local/bin/python3.*
   # The standalone Python in images/saw-opencode.
-  - /opt/python/bin/python3*
+  - /usr/local/python/bin/python3*
   - /usr/bin/pip
   - /usr/bin/pip3
   - /usr/local/bin/pip
@@ -41,5 +41,5 @@ binaries:
   - /usr/bin/node-*
   - /usr/local/bin/node
   # opencode's own binary (images/saw-opencode).
-  - /opt/opencode/node_modules/opencode-linux-x64/bin/opencode
-  - /opt/opencode/node_modules/opencode-linux-arm64/bin/opencode
+  - /usr/local/lib/opencode/node_modules/opencode-linux-x64/bin/opencode
+  - /usr/local/lib/opencode/node_modules/opencode-linux-arm64/bin/opencode

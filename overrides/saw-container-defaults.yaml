@@ -25,7 +25,7 @@ containerDefaults:
     # build-opencode-image.yml publishes it; saw-bob's service accounts get
     # system:image-puller there (demo/README.md).
     demo-developer:
-      coder: "image-registry.openshift-image-registry.svc:5000/saw-component-builds/saw-opencode@sha256:d2f87cf521a99fe91bf148535a051d8e5d54c90aa429303e322aa4a8267837f0"
+      coder: "image-registry.openshift-image-registry.svc:5000/saw-component-builds/saw-opencode@sha256:96fd6471527850ba8fb03e2851c13e853d3debc077d06a67c69d21fff2b9345a"
   automaticEnrollment:
     # Enrollment stays off until an operator reviews a workspace's boundary;
     # then set enabled: true, the reviewed reference and approvedProfiles

@@ -37,21 +37,23 @@ ARG OPENCODE_VERSION=1.19.6
 ARG GH_VERSION=2.106.0
 ARG IMAGE_USER=sandbox:sandbox
 USER 0
-COPY package.json package-lock.json /opt/opencode/
+# Everything installs under /usr/local: the sandbox filesystem policy
+# (charts/governance-policy/policy.yaml) reads /usr, not /opt.
+COPY package.json package-lock.json /usr/local/lib/opencode/
 # opencode-ai ships each platform's binary as an optional package; link the
 # glibc one for this architecture directly (no install script needed).
-RUN cd /opt/opencode && npm ci --omit=dev \
+RUN cd /usr/local/lib/opencode && npm ci --omit=dev \
     && npm cache clean --force \
     && test "$(node -p 'require("./node_modules/opencode-ai/package.json").version')" = "${OPENCODE_VERSION}" \
-    && bin=$(ls /opt/opencode/node_modules/opencode-linux-*/bin/opencode | grep -v -e musl -e baseline | head -n1) \
+    && bin=$(ls /usr/local/lib/opencode/node_modules/opencode-linux-*/bin/opencode | grep -v -e musl -e baseline | head -n1) \
     && test -x "$bin" && ln -sf "$bin" /usr/local/bin/opencode \
-    && test -d /sandbox && chmod o+x /sandbox
+    && test -d /sandbox && chmod 1777 /sandbox
 COPY --from=tools /gh /usr/local/bin/gh
-COPY --from=tools /opt/python /opt/python
-RUN ln -sf /opt/python/bin/python3 /usr/local/bin/python3 \
-    && ln -sf /opt/python/bin/python3 /usr/local/bin/python \
-    && ln -sf /opt/python/bin/pip3 /usr/local/bin/pip3 \
-    && ln -sf /opt/python/bin/pip3 /usr/local/bin/pip
+COPY --from=tools /opt/python /usr/local/python
+RUN ln -sf /usr/local/python/bin/python3 /usr/local/bin/python3 \
+    && ln -sf /usr/local/python/bin/python3 /usr/local/bin/python \
+    && ln -sf /usr/local/python/bin/pip3 /usr/local/bin/pip3 \
+    && ln -sf /usr/local/python/bin/pip3 /usr/local/bin/pip
 LABEL io.openshell.harness.version="opencode-${OPENCODE_VERSION}" \
       org.opencontainers.image.version="${OPENCODE_VERSION}" \
       description="SAW opencode ${OPENCODE_VERSION} with gh ${GH_VERSION} on the AIPCC runtime"
@@ -59,4 +61,10 @@ USER ${IMAGE_USER}
 # The agentic SDLC demo also needs git and Python with pip to run the
 # application's tests; fail the build here rather than in the demo.
 RUN opencode --version && gh --version && git --version && python3 -m pip --version
-ENV XDG_CACHE_HOME=/tmp/.cache
+# Container workspaces run the sandbox as OpenShift's per-namespace UID, not
+# the image's sandbox user, and only the openclaw types get TMPDIR=/tmp from
+# the runtime. The base image's TMPDIR (/sandbox/.openclaw/state) is not
+# writable by that UID, so OpenShell's Landlock probe could not start; HOME
+# (/sandbox) is world-writable with the sticky bit for opencode's and git's
+# dotfiles.
+ENV XDG_CACHE_HOME=/tmp/.cache TMPDIR=/tmp SQLITE_TMPDIR=/tmp
