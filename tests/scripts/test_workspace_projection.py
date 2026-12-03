@@ -162,6 +162,21 @@ def test_mutable_models_are_rejected_before_reading_enrollment_without_receipts(
     assert all("modelInput" not in target for target in result["containerSites"]["alice"]["targets"].values())
 
 
+def test_a_generic_sandbox_with_a_custom_inference_provider_needs_the_url():
+    # demo-developer: a generic coder sandbox bound to custom-inference has no
+    # endpoint input, but its Secret and the runtime plan still need the URL.
+    owner, _ = inputs()
+    owner.update(profiles=["demo-developer"])
+    for key in ("lifecycleVersion", "initialModelInputs", "modelInputs", "desiredState", "restartGeneration"):
+        owner.pop(key)
+    site = auto_site(owner)
+    with pytest.raises(workspace.WorkspaceError, match="set customInferenceURL"):
+        workspace.project_workspace(owner, {}, site, CATALOG, lambda _: {})
+    owner["customInferenceURL"] = "https://api.inference.example/v1"
+    result = workspace.project_workspace(owner, {}, site, CATALOG, lambda _: {})
+    assert result["containerSites"]["alice"]["customInferenceURL"] == "https://api.inference.example/v1"
+
+
 def test_only_an_endpoint_profile_takes_a_custom_inference_url():
     owner, _ = inputs()
     owner["customInferenceURL"] = "https://api.inference.example/v1"

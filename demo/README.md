@@ -87,12 +87,14 @@ Mattermost's user is `alice` with the same password.
      ownerSubject: <make keycloak-user-info KC_USER=bob>
      profiles: [demo-developer]
      vaultPrefix: secret/data/hub
+     customInferenceURL: https://<inference host>/v1
      values:
        deployment: {mode: container}
    ```
 
-   The `coder` sandbox has no endpoint input, so the entry takes no
-   `customInferenceURL`; `setup-opencode.sh` points opencode at the model.
+   The `custom-inference` provider needs `customInferenceURL` (its Secret
+   carries the URL) even though the generic `coder` sandbox doesn't read it;
+   `setup-opencode.sh` points opencode at the model.
    On a demo cluster, skip the operator boundary review by listing
    `overrides/saw-container-demo.yaml` after the defaults in the `saw-users`
    and `openshell-rhdh` `extraValueFiles` of a per-cluster values file
