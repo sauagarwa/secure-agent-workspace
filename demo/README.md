@@ -76,6 +76,10 @@ Mattermost's user is `alice` with the same password.
          coder: ghcr.io/<owner>/saw-opencode@sha256:<digest>
    ```
 
+   An image built in-cluster (an OpenShift binary build in
+   `saw-component-builds`) works too; let bob's namespace pull it:
+   `oc policy add-role-to-group system:image-puller system:serviceaccounts:saw-bob -n saw-component-builds`.
+
 4. **User.** Add bob to `overrides/saw-users.yaml`:
 
    ```yaml
@@ -83,10 +87,16 @@ Mattermost's user is `alice` with the same password.
      ownerSubject: <make keycloak-user-info KC_USER=bob>
      profiles: [demo-developer]
      vaultPrefix: secret/data/hub
-     customInferenceURL: https://<inference host>/v1
      values:
        deployment: {mode: container}
    ```
+
+   The `coder` sandbox has no endpoint input, so the entry takes no
+   `customInferenceURL`; `setup-opencode.sh` points opencode at the model.
+   On a demo cluster, skip the operator boundary review by listing
+   `overrides/saw-container-demo.yaml` after the defaults in the `saw-users`
+   and `openshell-rhdh` `extraValueFiles` of a per-cluster values file
+   (`values-cluster-<name>.yaml`; see `values-cluster-mxwk7.yaml`).
 
 5. **Sandbox.** As bob, with the OpenShell CLI logged in to bob's gateway:
 
