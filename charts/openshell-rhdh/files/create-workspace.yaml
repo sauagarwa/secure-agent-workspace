@@ -118,6 +118,15 @@ spec:
               type: string, pattern: '^https?://'}
             inference__model: {title: 'inference: Model', type: string}
           required: [inference__api_key, inference__url, inference__model]
+          allOf:
+          - if:
+              properties:
+                deploymentMode: {const: vm}
+            then:
+              properties:
+                github__api_key: {title: 'github: API key', type: string, 'ui:field': Secret, description: Stored
+                    in Vault for your workspace only (provider devx-demo-github)}
+              required: [github__api_key]
         - properties:
             profile: {const: personal-assistant}
             uiRoutes: {title: Sandbox web UIs, type: 'null', description: 'Published on their own route,

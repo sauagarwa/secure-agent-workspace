@@ -17,3 +17,13 @@ spec:
     - name: opencode
       type: opencode
       credentialFree: true
+    # The agentic SDLC demo: REST and git for sauagarwa/devx-demo only
+    # (overrides/governance-profiles/devx-demo-github.yaml), and read-only
+    # PyPI and npm for the repository's test dependencies.
+    - name: devx-demo-github
+      type: devx-demo-github
+      credentialSecret: github
+      credentialSecretKey: api_key
+    - name: packages-readonly
+      type: packages-readonly
+      credentialFree: true

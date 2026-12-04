@@ -102,7 +102,8 @@ def test_the_shipped_opencode_profile_compiles(tmp_path, source):
     url = "https://models.example.test/v1"
     config = dict(source[1], customInferenceURL=url,
                   modelInputs={"inference.model": "org/model"},
-                  credentialBindings=[{"type": "custom-inference", "secret": "inference", "key": "api_key"}],
+                  credentialBindings=[{"type": "custom-inference", "secret": "inference", "key": "api_key"},
+                                      {"type": "devx-demo-github", "secret": "github", "key": "api_key"}],
                   bindings={"default/coder": source[1]["bindings"]["default/toolbox"]})
     plan = compile_profile(root, config)
     sb = plan["workspaces"][0]["sandboxes"][0]
@@ -113,7 +114,7 @@ def test_the_shipped_opencode_profile_compiles(tmp_path, source):
     assert "export SAW_INFERENCE_MODEL=org/model" in script
     assert "export SAW_INFERENCE_KEY_ENV=CUSTOM_INFERENCE_API_KEY" in script
     names = {p["metadata"]["name"] for p in plan["workspaces"][0]["providers"]}
-    assert names == {"custom-inference", "opencode"}
+    assert names == {"custom-inference", "opencode", "devx-demo-github", "packages-readonly"}
 
 
 def test_the_generic_home_is_the_one_the_runtime_policy_admits():

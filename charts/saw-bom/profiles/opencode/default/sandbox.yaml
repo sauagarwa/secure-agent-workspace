@@ -15,6 +15,8 @@ spec:
       providers:
         - custom-inference
         - opencode
+        - devx-demo-github
+        - packages-readonly
       # Handed to the setup script below (SAW_INFERENCE_*); the profile of
       # the `custom-inference` provider must name the endpoint's host
       # (docs/custom-inference.md).

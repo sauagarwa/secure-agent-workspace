@@ -85,6 +85,30 @@ def test_the_setup_script_writes_the_opencode_config(tmp_path):
     assert provider["models"] == {"qwen3-32b": {"name": "qwen3-32b"}}
 
 
+def test_the_setup_script_configures_git_with_the_token_placeholder(tmp_path):
+    placeholder = "openshell:resolve:env:v1_GH_TOKEN"
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path),
+           "SAW_INFERENCE_BASE_URL": "https://llm.example.com/v1",
+           "SAW_INFERENCE_MODEL": "qwen3-32b",
+           "SAW_INFERENCE_KEY_ENV": "CUSTOM_INFERENCE_API_KEY",
+           "GH_TOKEN": placeholder}
+    subprocess.run(["sh", str(PROFILE / "scripts" / "configure-opencode.sh")],
+                   env=env, check=True, capture_output=True, text=True)
+    header = subprocess.run(["git", "config", "--global", "--get", "http.https://github.com/.extraheader"],
+                            env=env, check=True, capture_output=True, text=True).stdout.strip()
+    assert header == f"Authorization: Bearer {placeholder}"
+
+
+def test_the_setup_script_leaves_git_alone_without_a_token(tmp_path):
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path),
+           "SAW_INFERENCE_BASE_URL": "https://llm.example.com/v1",
+           "SAW_INFERENCE_MODEL": "qwen3-32b",
+           "SAW_INFERENCE_KEY_ENV": "CUSTOM_INFERENCE_API_KEY"}
+    subprocess.run(["sh", str(PROFILE / "scripts" / "configure-opencode.sh")],
+                   env=env, check=True, capture_output=True, text=True)
+    assert not (tmp_path / ".gitconfig").exists()
+
+
 def test_the_setup_script_fails_without_an_endpoint(tmp_path):
     result = subprocess.run(["sh", str(PROFILE / "scripts" / "configure-opencode.sh")],
                             env={"PATH": os.environ["PATH"], "HOME": str(tmp_path)},

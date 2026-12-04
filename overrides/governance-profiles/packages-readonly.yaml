@@ -33,6 +33,10 @@ binaries:
   - /usr/local/bin/python3.*
   # The standalone Python in images/saw-opencode.
   - /usr/local/python/bin/python3*
+  # The uv-managed Python of the OpenShell community base image
+  # (/sandbox/.venv/bin/python3 and pip resolve to it).
+  - /sandbox/.uv/python/cpython-3.14.3-linux-x86_64-gnu/bin/python3.14
+  - /sandbox/.uv/python/*/bin/python3*
   - /usr/bin/pip
   - /usr/bin/pip3
   - /usr/local/bin/pip

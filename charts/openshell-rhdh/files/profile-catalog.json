@@ -411,6 +411,20 @@
       "description": "Coding agent (opencode) on the OpenShell community base image, backed by a custom OpenAI-compatible endpoint",
       "harnessRequired": false,
       "secrets": {
+        "github": {
+          "fields": [
+            {
+              "key": "api_key",
+              "kind": "secret",
+              "required": true,
+              "title": "API key"
+            }
+          ],
+          "provider": "devx-demo-github",
+          "providers": [
+            "devx-demo-github"
+          ]
+        },
         "inference": {
           "fields": [
             {
