@@ -48,8 +48,14 @@ users:
 
 # Opt in only for users of a configured custom-inference endpoint. Match
 # the hostname in overrides/governance-profiles/custom-inference.yaml.
-# defaults:
-#   openshellSaw:
-#     egress:
-#       extraAllow:
-#         - api.inference.example.com
+# Demo cluster: every VM workspace (also those created in Developer Hub,
+# which carry no per-user values) reaches the custom inference endpoint and
+# the demo-assistant sources.
+defaults:
+  openshellSaw:
+    egress:
+      extraAllow:
+        - api.enmaas.devshift.net
+        - mailpit-ui-openshell-agents.apps.cluster-mxwk7.dyn.redhatworkshops.io
+        - mattermost-ui-openshell-agents.apps.cluster-mxwk7.dyn.redhatworkshops.io
+        - radicale-ui-openshell-agents.apps.cluster-mxwk7.dyn.redhatworkshops.io
