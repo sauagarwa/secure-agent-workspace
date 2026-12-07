@@ -15,12 +15,12 @@
 # endpoint that can address any repository), merging, deleting, settings, or
 # creating repositories.
 id: github-demo
-display_name: GitHub (REPLACE-ME/github-demo only)
+display_name: GitHub (sauagarwa/devx-demo only)
 description: REST and git access to a single GitHub repository for the agentic SDLC demo
 category: source_control
 credentials:
   - name: api_token
-    description: Fine-grained GitHub token for REPLACE-ME/github-demo
+    description: Fine-grained GitHub token for sauagarwa/devx-demo
     env_vars: [GH_TOKEN, GITHUB_TOKEN]
     required: true
     auth_style: bearer
@@ -39,39 +39,39 @@ endpoints:
     # repository name, so no allowed path leaves this repository.
     rules:
       # Reads the skills use (github-rest, implement-issue, check-ci).
-      - allow: {method: GET, path: /repos/REPLACE-ME/github-demo}
-      - allow: {method: GET, path: /repos/REPLACE-ME/github-demo/issues}
-      - allow: {method: GET, path: "/repos/REPLACE-ME/github-demo/issues/*"}
-      - allow: {method: GET, path: "/repos/REPLACE-ME/github-demo/issues/*/comments"}
-      - allow: {method: GET, path: /repos/REPLACE-ME/github-demo/labels}
-      - allow: {method: GET, path: /repos/REPLACE-ME/github-demo/pulls}
-      - allow: {method: GET, path: "/repos/REPLACE-ME/github-demo/pulls/*"}
-      - allow: {method: GET, path: /repos/REPLACE-ME/github-demo/actions/runs}
-      - allow: {method: GET, path: "/repos/REPLACE-ME/github-demo/actions/runs/*"}
-      - allow: {method: GET, path: "/repos/REPLACE-ME/github-demo/actions/runs/*/jobs"}
-      - allow: {method: GET, path: "/repos/REPLACE-ME/github-demo/check-runs/*/annotations"}
+      - allow: {method: GET, path: /repos/sauagarwa/devx-demo}
+      - allow: {method: GET, path: /repos/sauagarwa/devx-demo/issues}
+      - allow: {method: GET, path: "/repos/sauagarwa/devx-demo/issues/*"}
+      - allow: {method: GET, path: "/repos/sauagarwa/devx-demo/issues/*/comments"}
+      - allow: {method: GET, path: /repos/sauagarwa/devx-demo/labels}
+      - allow: {method: GET, path: /repos/sauagarwa/devx-demo/pulls}
+      - allow: {method: GET, path: "/repos/sauagarwa/devx-demo/pulls/*"}
+      - allow: {method: GET, path: /repos/sauagarwa/devx-demo/actions/runs}
+      - allow: {method: GET, path: "/repos/sauagarwa/devx-demo/actions/runs/*"}
+      - allow: {method: GET, path: "/repos/sauagarwa/devx-demo/actions/runs/*/jobs"}
+      - allow: {method: GET, path: "/repos/sauagarwa/devx-demo/check-runs/*/annotations"}
       # Writes.
-      - allow: {method: POST, path: /repos/REPLACE-ME/github-demo/issues}
-      - allow: {method: PATCH, path: "/repos/REPLACE-ME/github-demo/issues/*"}
-      - allow: {method: POST, path: "/repos/REPLACE-ME/github-demo/issues/*/comments"}
-      - allow: {method: POST, path: "/repos/REPLACE-ME/github-demo/issues/*/labels"}
-      - allow: {method: POST, path: /repos/REPLACE-ME/github-demo/labels}
+      - allow: {method: POST, path: /repos/sauagarwa/devx-demo/issues}
+      - allow: {method: PATCH, path: "/repos/sauagarwa/devx-demo/issues/*"}
+      - allow: {method: POST, path: "/repos/sauagarwa/devx-demo/issues/*/comments"}
+      - allow: {method: POST, path: "/repos/sauagarwa/devx-demo/issues/*/labels"}
+      - allow: {method: POST, path: /repos/sauagarwa/devx-demo/labels}
       # Open and update pull requests; PUT .../pulls/*/merge is not listed.
-      - allow: {method: POST, path: /repos/REPLACE-ME/github-demo/pulls}
-      - allow: {method: PATCH, path: "/repos/REPLACE-ME/github-demo/pulls/*"}
-      - allow: {method: POST, path: "/repos/REPLACE-ME/github-demo/actions/runs/*/rerun-failed-jobs"}
+      - allow: {method: POST, path: /repos/sauagarwa/devx-demo/pulls}
+      - allow: {method: PATCH, path: "/repos/sauagarwa/devx-demo/pulls/*"}
+      - allow: {method: POST, path: "/repos/sauagarwa/devx-demo/actions/runs/*/rerun-failed-jobs"}
   # git smart HTTP for this repository only (with and without .git).
   - host: github.com
     port: 443
     protocol: rest
     enforcement: enforce
     rules:
-      - allow: {method: GET, path: /REPLACE-ME/github-demo.git/info/refs}
-      - allow: {method: POST, path: /REPLACE-ME/github-demo.git/git-upload-pack}
-      - allow: {method: POST, path: /REPLACE-ME/github-demo.git/git-receive-pack}
-      - allow: {method: GET, path: /REPLACE-ME/github-demo/info/refs}
-      - allow: {method: POST, path: /REPLACE-ME/github-demo/git-upload-pack}
-      - allow: {method: POST, path: /REPLACE-ME/github-demo/git-receive-pack}
+      - allow: {method: GET, path: /sauagarwa/devx-demo.git/info/refs}
+      - allow: {method: POST, path: /sauagarwa/devx-demo.git/git-upload-pack}
+      - allow: {method: POST, path: /sauagarwa/devx-demo.git/git-receive-pack}
+      - allow: {method: GET, path: /sauagarwa/devx-demo/info/refs}
+      - allow: {method: POST, path: /sauagarwa/devx-demo/git-upload-pack}
+      - allow: {method: POST, path: /sauagarwa/devx-demo/git-receive-pack}
 binaries:
   - /usr/bin/gh
   - /usr/local/bin/gh

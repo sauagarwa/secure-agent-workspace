@@ -21,6 +21,11 @@ containerDefaults:
       notebook: "ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686"
     custom-inference:
       notebook: "ghcr.io/validatedpatterns-sandbox/saw-openclaw@sha256:06eb0e7985ecbd655befa8ce35c8b8e7746c9e609c4e28068403cadd7c956686"
+    # Built in-cluster from images/saw-opencode (saw-component-builds) until
+    # build-opencode-image.yml publishes it; saw-bob's service accounts get
+    # system:image-puller there (demo/README.md).
+    demo-developer:
+      coder: "image-registry.openshift-image-registry.svc:5000/saw-component-builds/saw-opencode@sha256:96fd6471527850ba8fb03e2851c13e853d3debc077d06a67c69d21fff2b9345a"
   automaticEnrollment:
     # Enrollment stays off until an operator reviews a workspace's boundary;
     # then set enabled: true, the reviewed reference and approvedProfiles
@@ -31,9 +36,13 @@ containerDefaults:
     autoApprove: false
     # The saw-kubernetes-runtime image, pinned by digest and pullable
     # anonymously from inside the cluster (make saw-init checks this).
-    # Multi-arch image built by build-kubernetes-runtime.yml from PR 179's
-    # pin-runtime-build branch (tag sha-8c19ba461ffeef5eda45b6e2bc3a08206635b121).
-    image: ghcr.io/validatedpatterns-sandbox/saw-kubernetes-runtime@sha256:b976a12abfb137c1f917763e932f5fa8aaa18386a7ccf221a00d3589f44dcebf
+    # Multi-arch image built by build-kubernetes-runtime.yml on the
+    # sauagarwa fork from feat/demo-two-profiles (tag
+    # sha-d28194cefe5bde63e787d571be869e1d00142c0d), which carries PR 182's
+    # runtime. Swap back to the upstream CI image once PR 182 merges.
+    # test/opencode-live: built in-cluster (saw-component-builds) from this
+    # branch; was ghcr.io/sauagarwa/saw-kubernetes-runtime@sha256:d35224c3f03099b13af28a0c5c8cbeab72032bffd1a0f8de022aafa027afd228
+    image: image-registry.openshift-image-registry.svc:5000/saw-component-builds/saw-kubernetes-runtime@sha256:5586fccb07d2d7a6b595ed4ff461e47173248be5475b7bd26030f53270d27038
     buildNamespace: saw-component-builds
     relay:
       keycloakNamespace: saw-keycloak

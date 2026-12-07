@@ -18,3 +18,13 @@ containerDefaults:
 # request it, and their site is containerDefaults.
 portal:
   deploymentModes: [vm, container, kata]
+
+# test/opencode-live: bob's gateway gets the opt-in passthrough Route for the
+# OpenShell CLI (docs/container-installation.md, External CLI access).
+containerSites:
+  bob:
+    stack:
+      gateway:
+        values:
+          route:
+            enabled: true

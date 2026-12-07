@@ -15,12 +15,48 @@
 #       inference.model: <public model name>
 #     values:
 #       deployment: {mode: container}
-users: []
+users:
+  # Two-profile demo (docs/demo-two-profiles.md). alice: VM, personal
+  # assistant over the on-cluster sources (demo/demo-sources.sh seed alice).
+  - name: alice
+    profiles: [demo-assistant]
+    vaultPrefix: secret/data/hub/saw-alice
+    values:
+      egress:
+        extraAllow:
+          - api.enmaas.devshift.net
+          - mailpit-ui-openshell-agents.apps.cluster-mxwk7.dyn.redhatworkshops.io
+          - mattermost-ui-openshell-agents.apps.cluster-mxwk7.dyn.redhatworkshops.io
+          - radicale-ui-openshell-agents.apps.cluster-mxwk7.dyn.redhatworkshops.io
+  # bob: container, opencode (demo-developer). Credentials under
+  # secret/hub/saw-bob: inference (copied from hub/inference) and github
+  # (a fine-grained token for sauagarwa/devx-demo only).
+  # generation 2: generation 1 pinned the first opencode image (a container
+  # workspace re-enrolls through a new generation).
+  - name: bob
+    generation: 7
+    ownerSubject: 20b06444-56af-4194-ade5-33c6ee60ed4c   # make keycloak-user-info KC_USER=bob
+    # test/opencode-live: the opencode profile (community base image), with
+    # the GitHub demo repository (github-demo) and packages-readonly.
+    profiles: [opencode]
+    vaultPrefix: secret/data/hub
+    customInferenceURL: https://api.enmaas.devshift.net/v1
+    # The opencode profile reads the model name (public), like alice's.
+    modelInputs:
+      inference.model: rits/zai-org/glm-5-3
+    values:
+      deployment: {mode: container}
 
 # Opt in only for users of a configured custom-inference endpoint. Match
 # the hostname in overrides/governance-profiles/custom-inference.yaml.
-# defaults:
-#   openshellSaw:
-#     egress:
-#       extraAllow:
-#         - api.inference.example.com
+# Demo cluster: every VM workspace (also those created in Developer Hub,
+# which carry no per-user values) reaches the custom inference endpoint and
+# the demo-assistant sources.
+defaults:
+  openshellSaw:
+    egress:
+      extraAllow:
+        - api.enmaas.devshift.net
+        - mailpit-ui-openshell-agents.apps.cluster-mxwk7.dyn.redhatworkshops.io
+        - mattermost-ui-openshell-agents.apps.cluster-mxwk7.dyn.redhatworkshops.io
+        - radicale-ui-openshell-agents.apps.cluster-mxwk7.dyn.redhatworkshops.io

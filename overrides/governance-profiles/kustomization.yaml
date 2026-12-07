@@ -25,3 +25,6 @@ configMapGenerator:
       - custom-inference.yaml
       # demo-developer (docs/demo-two-profiles.md)
       - github-demo.yaml
+      - calendar.yaml
+      - mattermost.yaml
+      - mailpit.yaml
