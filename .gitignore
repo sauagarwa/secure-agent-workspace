@@ -1,0 +1,25 @@
+# Secret values (never commit)
+values-secret.yaml
+.env
+.generated-ssh-keys/
+ssh-keys/
+
+# Local notes and editor files
+docs/jira/
+jira/
+local-docs/
+.vscode/
+.DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+.venv
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Test and CI output
+/test-results/
+/qualification-reports/
+oce-gateway-qualification-*.md
