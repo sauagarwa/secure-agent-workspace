@@ -1,0 +1,6 @@
+apiVersion: v2
+name: oce-kata
+description: Kata runtime (OpenShift sandboxed containers) and the RuntimeClass OCE's OpenShell sandboxes use
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

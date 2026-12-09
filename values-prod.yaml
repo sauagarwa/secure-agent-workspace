@@ -1,0 +1,24 @@
+# Clustergroup for the OCE-only pattern. Story OCE-2 adds the rest of the
+# Validated Patterns plumbing (values-global.yaml, pattern.sh, Makefile);
+# entries are added here story by story.
+clusterGroup:
+  name: prod
+  namespaces:
+    # OpenShift sandboxed containers (from main). The operator alone changes
+    # no node; the oce-kata application's KataConfig installs the runtime.
+    openshift-sandboxed-containers-operator:
+      operatorGroup: true
+      targetNamespaces:
+        - openshift-sandboxed-containers-operator
+  subscriptions:
+    sandboxed-containers:
+      name: sandboxed-containers-operator
+      namespace: openshift-sandboxed-containers-operator
+      channel: stable
+  applications:
+    # Kata runtime and the oce-kata RuntimeClass for OpenShell sandboxes.
+    # Reboots the selected workers (charts/oce-kata).
+    oce-kata:
+      name: oce-kata
+      namespace: openshift-sandboxed-containers-operator
+      path: charts/oce-kata
