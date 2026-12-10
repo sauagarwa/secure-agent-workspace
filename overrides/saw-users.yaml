@@ -20,6 +20,13 @@ users:
   - name: valvm
     profiles: [data-science]
     pruneOnRemove: true
+  - name: valpod
+    profiles: [data-science]
+    pruneOnRemove: true
+    ownerSubject: 67990e81-47d3-41a5-9c01-7d4d9eb9812a
+    vaultPrefix: secret/data/hub
+    values:
+      deployment: {mode: container}
   # saw-validate: end
 
 # Opt in only for users of a configured custom-inference endpoint. Match
