@@ -15,7 +15,12 @@
 #       inference.model: <public model name>
 #     values:
 #       deployment: {mode: container}
-users: []
+users:
+  # saw-validate: begin
+  - name: valvm
+    profiles: [data-science]
+    pruneOnRemove: true
+  # saw-validate: end
 
 # Opt in only for users of a configured custom-inference endpoint. Match
 # the host of deploymentProfiles.custom-inference (overrides/governance-profiles.yaml).
