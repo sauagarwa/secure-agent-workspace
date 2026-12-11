@@ -28,6 +28,13 @@ users:
     vaultPrefix: secret/data/hub
     values:
       deployment: {mode: container}
+  - name: valkata
+    profiles: [data-science]
+    pruneOnRemove: true
+    ownerSubject: b5939e56-c99b-423b-8f58-bf880163136f
+    vaultPrefix: secret/data/hub
+    values:
+      deployment: {mode: kata}
   # saw-validate: end
 
 # Opt in only for users of a configured custom-inference endpoint. Match
