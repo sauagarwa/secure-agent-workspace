@@ -1,0 +1,8 @@
+# Written by the saw-validate skill (kata-enable.py on --single-node).
+# Single-node cluster: the sandboxed containers operator installs Kata on the
+# master pool and its own `kata` RuntimeClass selects the master node. Point
+# saw-kata at the same node; null removes the chart's kata-oc selector.
+runtimeClass:
+  nodeSelector:
+    node-role.kubernetes.io/kata-oc: null
+    node-role.kubernetes.io/master: ""
