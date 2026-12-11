@@ -27,6 +27,7 @@ nodes="$(oc get nodes --no-headers 2>/dev/null | wc -l | tr -d ' ')"
 workers="$(oc get nodes -l 'node-role.kubernetes.io/worker,!node-role.kubernetes.io/control-plane' --no-headers 2>/dev/null | wc -l | tr -d ' ')"
 [ "$nodes" = 1 ] || [ "$workers" = 0 ] && single=yes || single=no
 echo "KATA_SINGLE_NODE=$single"
+[ "$single" = yes ] && echo "KATA_NODE=$(oc get nodes -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)"
 
 oc whoami >/dev/null 2>&1 || { echo "KATA=unknown"; echo "KATA_REASON=oc is not logged in"; exit 2; }
 

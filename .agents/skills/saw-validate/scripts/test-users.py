@@ -8,6 +8,10 @@
   test-users.py standalone --user valpod --mode container --profile data-science \
       --subject <sub> --out validation-results/valpod-users.yaml [--custom-url .. --model ..]
 
+--kata-node NODE (single-node clusters) also writes containerSites.<kata user>.
+singleNodeKata: {nodeName: NODE} in its own marked block: without it the
+enrollment preflight refuses the control-plane node (KataWorkersNotReady).
+
 `add` writes the entries between "# saw-validate: begin/end" markers, so
 `remove` takes out exactly what it added and leaves the rest of the file (and
 its comments) alone. Every test user gets pruneOnRemove: true, so removing the
@@ -26,6 +30,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[4]
 BEGIN, END = "  # saw-validate: begin", "  # saw-validate: end"
+SITES_BEGIN, SITES_END = "# saw-validate: sites begin", "# saw-validate: sites end"
 
 
 def entry(name, mode, profile, subject, url, model, generation=None):
@@ -54,7 +59,16 @@ def block(entries):
 
 
 def strip_block(text):
-    return re.sub(rf"{re.escape(BEGIN)}\n.*?{re.escape(END)}\n", "", text, flags=re.S)
+    text = re.sub(rf"{re.escape(BEGIN)}\n.*?{re.escape(END)}\n", "", text, flags=re.S)
+    return re.sub(rf"\n?{re.escape(SITES_BEGIN)}\n.*?{re.escape(SITES_END)}\n", "", text, flags=re.S)
+
+
+def sites_block(names, node):
+    """Kata on a single-node cluster: the enrollment preflight only accepts the
+    control-plane node when the site names it (an explicit operator choice)."""
+    body = yaml.safe_dump({"containerSites": {n: {"singleNodeKata": {"nodeName": node}} for n in names}},
+                          sort_keys=False)
+    return f"\n{SITES_BEGIN}\n{body}{SITES_END}\n"
 
 
 def cmd_add(a):
@@ -76,6 +90,12 @@ def cmd_add(a):
         text = re.sub(r"^users:[ \t]*$", "users:\n" + block(entries).rstrip("\n"), text, count=1, flags=re.M)
     else:
         sys.exit(f"no top-level 'users:' key in {a.file}")
+
+    kata_users = [e["name"] for e in entries if (e.get("values") or {}).get("deployment", {}).get("mode") == "kata"]
+    if a.kata_node and kata_users:
+        if (yaml.safe_load(text) or {}).get("containerSites"):
+            sys.exit(f"{a.file} already has containerSites; add singleNodeKata for {kata_users} by hand")
+        text = text.rstrip("\n") + "\n" + sites_block(kata_users, a.kata_node)
 
     # make sure the result still parses and has no duplicate names
     names = [u["name"] for u in yaml.safe_load(text)["users"]]
@@ -126,6 +146,8 @@ def main():
     add.add_argument("--generation", action="append", default=[], metavar="NAME=N",
                      help="re-enroll NAME as generation N (after a runtime image change)")
     add.add_argument("--file", default="overrides/saw-users.yaml")
+    add.add_argument("--kata-node", metavar="NODE",
+                     help="single-node cluster: let the Kata users' sites use this (control-plane) node")
     rm = sub.add_parser("remove")
     rm.add_argument("--file", default="overrides/saw-users.yaml")
     st = sub.choices["standalone"]
