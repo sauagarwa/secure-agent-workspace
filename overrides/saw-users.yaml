@@ -25,3 +25,12 @@ users:
 #     egress:
 #       extraAllow:
 #         - api.inference.example.com
+  - name: carol
+    ownerSubject: 234d446d-a134-4e5c-8e52-7f48d486e354
+    profiles: [custom-inference]
+    vaultPrefix: secret/data/hub
+    customInferenceURL: https://integrate.api.nvidia.com/v1
+    modelInputs:
+      inference.model: nvidia/nemotron-3.5-lightning-30b-a3b
+    values:
+      deployment: {mode: kata}

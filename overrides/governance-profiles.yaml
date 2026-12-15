@@ -108,3 +108,10 @@ deploymentProfiles:
       - /usr/lib/git-core/git-remote-https
       - /usr/bin/curl
       - /usr/local/bin/curl
+  custom-inference:
+    endpoints:
+      - host: integrate.api.nvidia.com
+        port: 443
+        protocol: rest
+        enforcement: enforce
+        access: read-write
