@@ -1,0 +1,18 @@
+# The one place where this branch pins versions. Argo CD passes this file to
+# every application (sharedValueFiles in values-prod.yaml) and the scripts
+# read their defaults from it. Upgrades are deliberate changes to this file,
+# never floating tags. Pin images by digest.
+#
+# Later stories add their pins here: the OCE chart and controller/runtime
+# images (OCE-5), the NemoClaw agent image (OCE-10).
+global:
+  oce:
+    # OpenShell gateway, qualified in OCE-1 (docs/gateway-qualification.md).
+    # openshellRef is the opendatahub-io/openshell tag the Helm chart and
+    # protos come from; the three images are that build's multi-arch indexes.
+    openshellRef: v0.1.11-rhaiv.2
+    openshellGatewayImage: quay.io/opendatahub/odh-openshell-gateway@sha256:327d281264f7b14deb36a7fee460e9aa0ba96133025aad00be56d9abf2475e9d
+    openshellSupervisorImage: quay.io/opendatahub/odh-openshell-supervisor@sha256:8d128fe6875cf5524e85c63518cb9c70ef258648277897f535d1facd20adb9e8
+    openshellSandboxImage: quay.io/opendatahub/odh-openshell-sandbox@sha256:253931dfb84e6c89c3a82b8255285517674ab804b6421f4736475b1abb0183b4
+    # Agent Sandbox, the version OCE's docs install alongside OpenShell 0.1.11.
+    agentSandboxVersion: 0.5.2

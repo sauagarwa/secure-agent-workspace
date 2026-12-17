@@ -10,7 +10,7 @@
 # disposable namespace on a test cluster; it creates and deletes a workspace,
 # a sandbox and a provider.
 #
-# Usage (defaults test the Red Hat v0.1.11-rhaiv.2 build):
+# Usage (defaults test the build pinned in overrides/values-oce.yaml):
 #   RUNTIME_CLASS=kata STORAGE_CLASS=<rwo class> scripts/oce/qualify-gateway.sh
 #
 # Another build: set OPENSHELL_REF (git tag for chart + protos) and
@@ -27,7 +27,12 @@ set -uo pipefail
 # ---- inputs ------------------------------------------------------------------
 
 OPENSHELL_REPO=${OPENSHELL_REPO:-https://github.com/opendatahub-io/openshell.git}
-OPENSHELL_REF=${OPENSHELL_REF:-v0.1.11-rhaiv.2}
+# Defaults come from the pins in overrides/values-oce.yaml (flat keys under
+# global.oce, so a sed lookup is enough).
+PINS=${PINS:-$(cd "$(dirname "$0")/../.." && pwd)/overrides/values-oce.yaml}
+pin() { sed -n "s/^ *$1: *//p" "$PINS" 2>/dev/null | head -1; }
+
+OPENSHELL_REF=${OPENSHELL_REF:-$(pin openshellRef)}
 NAMESPACE=${NAMESPACE:-oce-gateway-qual}
 RELEASE=${RELEASE:-openshell-gateway}
 WORKSPACE=${WORKSPACE:-ocequal}
@@ -43,12 +48,10 @@ KEEP=${KEEP:-0}                        # 1 = leave everything installed
 DRY_RUN=${DRY_RUN:-0}
 WAIT_SECS=${WAIT_SECS:-300}
 
-# Images default to the Red Hat build of v0.1.11-rhaiv.2 (multi-arch indexes,
-# published 2026-12-08). Override all three together when testing another build.
-RH=quay.io/opendatahub
-GATEWAY_IMAGE=${GATEWAY_IMAGE:-$RH/odh-openshell-gateway@sha256:327d281264f7b14deb36a7fee460e9aa0ba96133025aad00be56d9abf2475e9d}
-SUPERVISOR_IMAGE=${SUPERVISOR_IMAGE:-$RH/odh-openshell-supervisor@sha256:8d128fe6875cf5524e85c63518cb9c70ef258648277897f535d1facd20adb9e8}
-SANDBOX_RUNTIME_IMAGE=${SANDBOX_RUNTIME_IMAGE:-$RH/odh-openshell-sandbox@sha256:253931dfb84e6c89c3a82b8255285517674ab804b6421f4736475b1abb0183b4}
+# Override all three images together when testing another build.
+GATEWAY_IMAGE=${GATEWAY_IMAGE:-$(pin openshellGatewayImage)}
+SUPERVISOR_IMAGE=${SUPERVISOR_IMAGE:-$(pin openshellSupervisorImage)}
+SANDBOX_RUNTIME_IMAGE=${SANDBOX_RUNTIME_IMAGE:-$(pin openshellSandboxImage)}
 # The workload the test sandbox runs. The base sandbox image is enough.
 TEST_IMAGE=${TEST_IMAGE:-$SANDBOX_RUNTIME_IMAGE}
 
@@ -155,6 +158,7 @@ managed_ns="openshell-$RELEASE-$WORKSPACE"
 
 if [ "$DRY_RUN" != 1 ]; then
     need helm grpcurl jq git openssl "$KUBECTL"
+    [ -n "$OPENSHELL_REF" ] || { echo "no OPENSHELL_REF (is $PINS there?)" >&2; exit 2; }
     for v in GATEWAY_IMAGE SUPERVISOR_IMAGE SANDBOX_RUNTIME_IMAGE; do
         [[ ${!v} == *@sha256:* ]] || { echo "$v must be a repo@sha256 reference" >&2; exit 2; }
     done

@@ -2,13 +2,13 @@
 # Checks around charts/oce-kata, which is what installs Kata. This script
 # creates nothing.
 #
-#   check-kata.sh preflight   before installing the chart: the OSC operator is
-#                             installed and every Kata-pool worker has KVM
+#   check-kata.sh preflight   before installing the chart: every Kata-pool
+#                             worker has KVM
 #   check-kata.sh verify      after installing it: wait until the KataConfig has
 #                             rolled out and RuntimeClass oce-kata is usable
 #
-# Install between the two, through Argo CD (oce-kata in values-prod.yaml) or
-# by hand: helm template charts/oce-kata | oc apply -f -
+# Install between the two, through Argo CD (./pattern.sh make install) or by
+# hand (make kata-deploy).
 # The KataConfig reboots the pool's workers one at a time.
 #
 # verify exits 3 if the rollout is still going when WAIT_SECS runs out; run it
@@ -21,7 +21,6 @@
 set -uo pipefail
 
 KUBECTL=${KUBECTL:-$(command -v oc || command -v kubectl || echo oc)}
-OSC_NAMESPACE=${OSC_NAMESPACE:-openshift-sandboxed-containers-operator}
 # Keep these three in step with charts/oce-kata/values.yaml.
 KATACONFIG=${KATACONFIG:-oce-kata-pool}
 RUNTIME_CLASS=${RUNTIME_CLASS:-oce-kata}
@@ -37,14 +36,9 @@ command -v jq >/dev/null || die "jq is required"
 k whoami >/dev/null 2>&1 || die "not logged in to a cluster"
 
 preflight() {
-    local csv nodes node mcd probe
-    csv=$(k get csv -n "$OSC_NAMESPACE" -o json 2>/dev/null \
-        | jq -r '[.items[] | select(.metadata.name | startswith("sandboxed-containers-operator"))][0] | "\(.metadata.name) \(.status.phase)"')
-    case "$csv" in
-        *" Succeeded") log "OSC operator: ${csv% *}" ;;
-        *) die "OSC operator not installed in $OSC_NAMESPACE (the values-prod.yaml clustergroup subscribes to it)" ;;
-    esac
-
+    # Runs before anything is installed, so it checks only the nodes: on the
+    # GitOps path Argo CD installs the OSC operator later.
+    local nodes node mcd probe
     if [ -n "$KATA_NODE_SELECTOR" ]; then
         nodes=$(k get nodes -l "$KATA_NODE_SELECTOR" -o name | sed 's#node/##')
     else
@@ -65,7 +59,7 @@ preflight() {
             die "$node: no KVM (needs /dev/kvm and vmx/svm; on VMs enable nested virtualization)"
         fi
     done
-    log "preflight passed; install charts/oce-kata, then run: $0 verify"
+    log "preflight passed"
 }
 
 verify() {

@@ -19,23 +19,35 @@ when a story needs it, and then only that piece.
 
 ## Install
 
-Log in to the cluster as cluster-admin, then:
+There are two ways to install, over the same charts. Pick one per cluster.
+Log in as cluster-admin first.
+
+**GitOps (Argo CD).** Fork the repository, push the `oce` branch, then:
 
 ```bash
-make install
+./pattern.sh make install   # checks KVM, then installs Argo CD and values-prod.yaml
+make kata-verify            # waits for the Kata rollout
 ```
 
-So far that installs Kata. The pool's workers reboot one at a time on the
-first install, and it waits until the `oce-kata` RuntimeClass is ready. Each
-story adds to it. `make help` lists the individual targets, for example
-`make kata-preflight` (KVM check only) or `make qualify-gateway`.
+**Manual (no Argo CD).** Run the components' `-deploy` targets in order:
+
+```bash
+make kata-deploy            # OSC operator, charts/oce-kata, then waits for Kata
+```
+
+So far both install Kata: the plain workers reboot one at a time on the first
+install, and the `oce-kata` RuntimeClass appears when they are done. Each
+story adds to both paths. `make help` lists all targets.
+
+Versions are pinned in one place, `overrides/values-oce.yaml`. Argo CD passes
+it to every application and the scripts read their defaults from it.
 
 ## Status
 
 | Story | What | State |
 |---|---|---|
 | OCE-1 | Qualify the Red Hat OpenShell gateway for OCE managed mode | Done: `v0.1.11-rhaiv.2` passes on OpenShift 4.22 with Kata and Vault ([report](docs/gateway-qualification.md)) |
-| OCE-2 | Pattern skeleton for the OCE-only deployment | Started: `values-prod.yaml` installs the OSC operator and `charts/oce-kata` |
+| OCE-2 | Pattern skeleton for the OCE-only deployment | Done: `./pattern.sh make install`, the manual `make` path, pins in `overrides/values-oce.yaml`, CI render |
 | OCE-3 | Shared managed OpenShell gateway chart (Kata) | Kata part done: `charts/oce-kata` creates the `oce-kata` RuntimeClass; `scripts/oce/check-kata.sh` checks before and after |
 | OCE-4 | OCE prerequisites on OpenShift | Not started |
 | OCE-5 | OCE control plane through the pattern | Not started |

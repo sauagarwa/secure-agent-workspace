@@ -1,0 +1,61 @@
+name: OCE CI
+
+on:
+  push:
+    branches: [oce]
+  pull_request:
+    branches: [oce]
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    name: Render charts and clustergroup
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+
+      - name: Lint and render every chart
+        run: |
+          for chart in charts/*/; do
+            echo "::group::$chart"
+            helm lint "$chart" -f overrides/values-oce.yaml
+            helm template test "$chart" -f overrides/values-oce.yaml > /dev/null
+            echo "::endgroup::"
+          done
+
+      - name: Render the clustergroup like Argo CD does
+        run: |
+          version=$(yq '.main.multiSourceConfig.clusterGroupChartVersion' values-global.yaml)
+          helm repo add validatedpatterns https://charts.validatedpatterns.io
+          helm template prod validatedpatterns/clustergroup --version "$version" \
+            -f values-global.yaml -f values-prod.yaml \
+            --set global.repoURL="https://github.com/${GITHUB_REPOSITORY}" \
+            --set global.targetRevision="${GITHUB_REF_NAME}" \
+            --set global.namespace=pattern-namespace \
+            --set global.localClusterDomain=apps.example.com \
+            --set global.hubClusterDomain=apps.example.com > clustergroup.yaml
+          # Every application must exist as a chart in this branch.
+          yq -N 'select(.kind == "Application") | (.spec.source.path, .spec.sources[].path) | select(. != null)' clustergroup.yaml \
+            | while read -r path; do test -d "$path" || { echo "::error::missing $path"; exit 1; }; done
+
+  scripts:
+    name: Check scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: shellcheck
+        run: shellcheck -S warning scripts/oce/*.sh
+
+      - name: Gateway requests match the pinned OpenShell protos
+        run: |
+          ref=$(sed -n 's/^ *openshellRef: *//p' overrides/values-oce.yaml)
+          git clone -q --depth 1 --branch "$ref" https://github.com/opendatahub-io/openshell.git "$RUNNER_TEMP/openshell"
+          pip install grpcio-tools
+          python3 scripts/oce/check_requests.py "$RUNNER_TEMP/openshell/proto"

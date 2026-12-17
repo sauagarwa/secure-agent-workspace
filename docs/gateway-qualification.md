@@ -163,13 +163,13 @@ Requirements:
   without changing anything:
 
   ```bash
-  make install   # = make kata-install: operator, KVM preflight, apply chart, wait
+  make kata-deploy   # manual path: operator, KVM preflight, apply chart, wait
   ```
 
   Or step by step:
 
   ```bash
-  scripts/oce/check-kata.sh preflight            # OSC operator installed, KVM on every pool worker
+  scripts/oce/check-kata.sh preflight            # KVM on every pool worker
   helm template charts/oce-kata | oc apply -f -  # or let Argo CD sync oce-kata
   scripts/oce/check-kata.sh verify               # waits for the rollout; exit 3 = still going, re-run
   ```

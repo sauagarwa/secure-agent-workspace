@@ -1,0 +1,13 @@
+# Adapted from main's values-global.yaml, keeping only what OCE uses.
+global:
+  pattern: secure-agent-workspace
+  singleArgoCD: true
+  # No secrets to load yet. Story OCE-7 (Vault) turns this on and adds
+  # values-secret.yaml.template.
+  secretLoader:
+    disabled: true
+main:
+  variant: prod
+  multiSourceConfig:
+    enabled: true
+    clusterGroupChartVersion: 0.9.*
