@@ -12,7 +12,25 @@
 #       deployment: {mode: container}
 #     pruneOnRemove: true
 #
-users: []
+users:
+  - name: vmalice
+    profiles: [data-science]
+    webSearch: {enabled: false}
+    values:
+      deployment: {mode: vm}
+    pruneOnRemove: true
+  - name: podbob
+    profiles: [data-science]
+    webSearch: {enabled: false}
+    values:
+      deployment: {mode: container}
+    pruneOnRemove: true
+  - name: katacarol
+    profiles: [data-science]
+    webSearch: {enabled: false}
+    values:
+      deployment: {mode: kata}
+    pruneOnRemove: true
 
 # Opt in only for users of a configured custom-inference endpoint. Match
 # the host of deploymentProfiles.custom-inference (overrides/governance-profiles.yaml).
