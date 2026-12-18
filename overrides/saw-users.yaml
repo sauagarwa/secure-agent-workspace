@@ -26,6 +26,7 @@ users:
       deployment: {mode: container}
     pruneOnRemove: true
   - name: katacarol
+    desiredState: Stopped
     profiles: [data-science]
     webSearch: {enabled: false}
     values:
